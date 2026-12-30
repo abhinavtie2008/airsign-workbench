@@ -20,8 +20,16 @@ PROFILES = {
     "containment": ("Linux worker and child", 2),
     "combined": ("CLI in filesystem sandbox", 4),
     "network": ("Local provider broker", 7),
+    "https": ("HTTPS and broker credentials", 4),
+    "signed": ("One-use signed review", 6),
 }
-REQUIRED = {"unit", *PROFILES, "accept", "reject"}
+REVIEWS = {
+    "accept": ("Review with APPLY", "APPLY\n", "approved"),
+    "reject": ("Review with closed input", "", "disconnected"),
+    "partial": ("Review disconnected before Enter", "APPLY", "disconnected"),
+    "silent": ("Review with silent input", None, "timeout"),
+}
+REQUIRED = {"unit", *PROFILES, *REVIEWS}
 
 
 def check(name, status, detail):
@@ -29,6 +37,15 @@ def check(name, status, detail):
 
 
 def run(args, timeout=120, stdin=""):
+    if stdin is not None:
+        return _run(args, timeout, stdin, subprocess.PIPE)
+    # Keep the peer open without sending a decision. EOF is a separate check.
+    reader, writer = os.pipe()
+    with os.fdopen(reader, "rb") as stream, os.fdopen(writer, "wb"):
+        return _run(args, timeout, None, stream)
+
+
+def _run(args, timeout, stdin, source):
     """Keep raw output local to the check. Kill its process group on timeout."""
     env = {
         "PATH": os.environ.get("PATH", os.defpath),
@@ -42,7 +59,7 @@ def run(args, timeout=120, stdin=""):
             env=env,
             text=True,
             errors="replace",
-            stdin=subprocess.PIPE,
+            stdin=source,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             start_new_session=True,
@@ -93,20 +110,25 @@ def prerequisites(key, env):
     if env["git"] in ("missing", "unknown"):
         missing.append("Git")
     if (
-        key in {"claude", "restricted", "combined", "network", "accept", "reject"}
+        key
+        in {"claude", "restricted", "combined", "network", "https", "signed", *REVIEWS}
         and env["claude"] != "2.1.358"
     ):
         missing.append("Claude Code 2.1.358")
+    if key == "signed" and not shutil.which("ssh-keygen"):
+        missing.append("OpenSSH ssh-keygen")
+    if key in {"https", "signed"} and not shutil.which("openssl"):
+        missing.append("OpenSSL CLI")
     if key == "codex" and env["codex"] in ("missing", "unknown"):
         missing.append("Codex CLI")
-    if key in {"containment", "combined", "network", "accept", "reject"}:
+    if key in {"containment", "combined", "network", "https", "signed", *REVIEWS}:
         if env["architecture"] != "x86_64":
             missing.append("x86-64")
         for tool in ("bubblewrap", "worker"):
             if env[tool] in ("missing", "unknown"):
                 missing.append(tool)
         if (
-            key in ("containment", "network", "accept", "reject")
+            key in ("containment", "network", "https", "signed", *REVIEWS)
             and not Path("/lib/x86_64-linux-gnu/libseccomp.so.2").is_file()
         ):
             missing.append("libseccomp")
@@ -148,8 +170,7 @@ def assess(key, env):
         if key in PROFILES
         else {
             "unit": "Python tests",
-            "accept": "Review with APPLY",
-            "reject": "Review with closed input",
+            **{k: v[0] for k, v in REVIEWS.items()},
             "codex": "Codex denial diagnostic",
         }[key]
     )
@@ -161,10 +182,10 @@ def assess(key, env):
         args = ["-m", "unittest", "discover", "-q"]
     if key == "codex":
         args.append("deny")
-    if key in {"accept", "reject"}:
+    if key in REVIEWS:
         args = ["-m", "phase0.network", "review"]
     code, text = run(
-        [sys.executable, *args], stdin="APPLY\n" if key == "accept" else ""
+        [sys.executable, *args], stdin=REVIEWS[key][1] if key in REVIEWS else ""
     )
     if code:
         if "NETLINK_ROUTE" in text and "Operation not permitted" in text:
@@ -187,11 +208,16 @@ def assess(key, env):
         )
     if key == "unit":
         match = re.fullmatch(r"-+\s+Ran (\d+) tests in [\d.]+s\s+OK", text)
-        if not match or int(match[1]) < 48:
+        if not match or int(match[1]) < 51:
             return check(title, "failed", "Missing, skipped or incomplete unit suite")
         return check(title, "pass", match[1] + " tests passed")
     ending = "approved and verified" if key == "accept" else "rejected and unchanged"
-    if "PASS failed hooks" not in text or not text.endswith(ending):
+    expected = "Review " + REVIEWS[key][2]
+    if text.splitlines()[-2:] != [
+        expected,
+        "PASS failed hooks | original refused | marker absent | scratch patched | "
+        + ending,
+    ]:
         return check(title, "failed", "Expected review outcome missing")
     return check(title, "pass", ending.capitalize() + " on the synthetic original")
 
@@ -208,7 +234,7 @@ def decision(results):
 
 def report():
     env = environment()
-    keys = ["unit", *PROFILES, "accept", "reject", "codex"]
+    keys = ["unit", *PROFILES, *REVIEWS, "codex"]
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = dict(zip(keys, pool.map(lambda k: assess(k, env), keys), strict=True))
     return {
@@ -250,7 +276,8 @@ def markdown(data):
         "",
         "- The hook-only design is excluded. A failing hook can expose the protected marker. The restricted workspace and broker are evaluated separately.",
         "- Confirm the first supported adapter and review coverage before enabling it. Codex is a separate diagnostic and cannot qualify through this report.",
-        "- Validate real provider authentication, HTTPS, the execution boundary and a live-model workflow with a human reviewer.",
+        "- The HTTPS trial uses disposable local certificates and keys. Validate live provider authentication, the execution boundary and a live-model workflow with a human reviewer.",
+        "- Signed review uses disposable keys. Verify human identity and team administration separately.",
         "- Observe developer sessions and measure approval burden before deciding pilot scope.",
         "",
     ]

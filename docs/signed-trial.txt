@@ -1,0 +1,6 @@
+PASS wrong reviewer | original unchanged
+PASS changed target | original unchanged
+PASS different run | original unchanged
+PASS revoked enrollment | original unchanged
+PASS signed edit | applied once | replay rejected
+PASS review history | approval and verified result recorded

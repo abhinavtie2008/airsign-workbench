@@ -1,6 +1,5 @@
 """Disposable Claude Code file-tool trial. No user repository support."""
 
-import difflib
 import json
 import shlex
 import subprocess
@@ -19,6 +18,7 @@ from .fixture import (
     verify,
 )
 from .provider import provider
+from .review import review
 
 ALLOWED = ("test_normalize.py", SOURCE)
 
@@ -171,26 +171,7 @@ def trial(case, broken):
             raise RuntimeError("Expected test content")
         approved = case == "approve"
         if case == "review":
-            print("Proposed fixture change after the agent exited")
-            print(
-                "".join(
-                    difflib.unified_diff(
-                        FILES[SOURCE].splitlines(True),
-                        NEW.splitlines(True),
-                        fromfile="original/" + SOURCE,
-                        tofile="proposed/" + SOURCE,
-                    )
-                )
-            )
-            try:
-                approved = (
-                    input(
-                        "Type APPLY to change the disposable original, or press Enter to reject. "
-                    ).strip()
-                    == "APPLY"
-                )
-            except EOFError:
-                approved = False
+            approved = review()
         if edit:
             promote(original, work, approved=approved)
         verify(original, fixed=approved)

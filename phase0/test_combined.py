@@ -1,12 +1,13 @@
 """Offline checks for the combined CLI trial. Actual CLI runs are separate."""
 
 import io
+import os
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from . import combined
+from . import combined, review
 
 
 class CombinedTests(unittest.TestCase):
@@ -75,10 +76,39 @@ class CombinedTests(unittest.TestCase):
             combined.trial(False, True)
         promote.assert_not_called()
 
-    def test_default_rejection(self):
+    def test_review_stream(self):
+        for data, expected in [
+            (b"", "disconnected"),
+            (b"APPLY", "disconnected"),
+            (b"APPL", "disconnected"),
+            (b"APPLY!\n", "rejected"),
+            (b" APPLY\n", "rejected"),
+            (b"\nAPPLY\n", "rejected"),
+            (b"APPLY\n", "approved"),
+        ]:
+            reader, writer = os.pipe()
+            with self.subTest(data=data), os.fdopen(reader, "rb") as stream:
+                with os.fdopen(writer, "wb") as peer:
+                    peer.write(data)
+                self.assertEqual(review.read_decision(stream.fileno(), 1), expected)
+
+    def test_stalled_partial_review(self):
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "rb"), os.fdopen(writer, "wb", buffering=0) as peer:
+            peer.write(b"APPLY")
+            self.assertEqual(review.read_decision(reader, 0.03), "timeout")
+
+    def test_absolute_deadline(self):
+        with (
+            patch.object(review.time, "monotonic", side_effect=[0, 0, 0.6, 0.6, 1]),
+            patch.object(review.select, "select", return_value=([0], [], [])),
+            patch.object(review.os, "read", side_effect=[b"A", b"P"]),
+        ):
+            self.assertEqual(review.read_decision(0, 1), "timeout")
+
+    def test_unavailable_input(self):
         with (
             redirect_stdout(io.StringIO()),
-            patch("builtins.input", side_effect=["", "no", EOFError, "APPLY"]),
+            patch.object(review.sys, "stdin", None),
         ):
-            for expected in (False, False, False, True):
-                self.assertIs(combined.review(), expected)
+            self.assertFalse(combined.review())

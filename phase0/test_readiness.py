@@ -84,3 +84,18 @@ class ReadinessTests(unittest.TestCase):
         self.assertIn(
             "Linux", r.prerequisites("claude", dict(self.env, system="Windows"))
         )
+
+    def test_wrong_rejection_reason_fails(self):
+        env = dict(self.env, bubblewrap="0.12.0", worker="3.13.5")
+        trace = (
+            "Review disconnected\nPASS failed hooks | original refused | "
+            "marker absent | scratch patched | rejected and unchanged"
+        )
+        with (
+            patch.object(r, "prerequisites", return_value=[]),
+            patch.object(r, "run", return_value=(0, trace)) as run,
+        ):
+            self.assertEqual(r.assess("partial", env)["status"], "pass")
+            self.assertEqual(run.call_args.kwargs["stdin"], "APPLY")
+            self.assertEqual(r.assess("silent", env)["status"], "failed")
+            self.assertIsNone(run.call_args.kwargs["stdin"])

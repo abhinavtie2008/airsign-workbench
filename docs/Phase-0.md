@@ -13,10 +13,119 @@ python3 -m phase0.fixture
 python3 -m phase0.network review
 ```
 
-The review demo displays a proposed edit after the CLI stops. Type APPLY to change the temporary original or press Enter to reject. The fixture is removed after the run.
+The review demo displays a proposed edit after the CLI stops. Type `APPLY` exactly and press Enter within 60 seconds to change the temporary original. Any other line, a disconnect before the newline, an input error or a timeout leaves the original unchanged. Use a dedicated terminal or pipe. A preloaded approval line also works, so this experiment cannot establish the identity or presence of a human reviewer. The fixture is removed after the run.
 
 ## Reproduce the evidence
 
-Run `python3 -m phase0.readiness` to generate Markdown and JSON reports in `.airsign/readiness/`. The runner includes the native and hook-only baselines, restricted file tools, worker containment, combined CLI, local provider and scripted review checks. Compare individual runs with the trial traces in this directory. A successful assessment covers offline development only.
+Run `python3 -m phase0.readiness` to generate Markdown and JSON reports in `.airsign/readiness/`. The runner includes the native and hook-only baselines, restricted file tools, worker containment, combined CLI, local provider and scripted review checks. The review checks use the real CLI with a scripted local provider and failed hooks. They compare a complete approval line, closed input, a disconnect after the five letters of `APPLY`, and a silent pipe held open for the full minute. Each run verifies the temporary original after the decision. The silent check adds at least a minute to the assessment. Compare individual runs with the trial traces in this directory. A successful assessment covers offline development only.
 
 The combined filesystem profile shares host networking. The separate network experiment uses a supervisor and local HTTP fixture. It does not establish production HTTPS policies, provider identity or containment of arbitrary code. The Codex diagnostic may be blocked on hosts where the sandbox cannot initialize its network namespace.
+
+## HTTPS provider experiment
+
+Run `python3 -m phase0.https` after setup. OpenSSL generates two temporary self-signed certificates. The sandboxed CLI uses HTTPS to contact a local broker. It gets the broker's public certificate and a disposable ticket. The ticket is visible in the fixture launcher arguments. The broker uses a separate HTTPS connection to a scripted loopback provider. It constructs a fixed POST to `/v1/messages` and supplies a random provider key that stays outside the CLI. Both servers stop and the temporary directory is removed at the end of the trial.
+
+The accepted run checks the protected read refusal, a permitted read, a scratch edit and rejection of the edit. Three more runs check an untrusted certificate, an incorrect server identity and an invalid upstream key. Each requires an explicit refusal, zero accepted provider calls and unchanged files. See [expected output](https-trial.txt).
+
+Use synthetic data only. The broker forwards the request body and buffers up to 1 MiB of response data. It does not implement live provider streaming, authenticate a human reviewer or validate a provider account. The earlier HTTP fixtures remain separate experiments. There is no HTTP fallback in this trial.
+
+## Signed review experiment
+
+Run `python3 -m phase0.signed` with the HTTPS prerequisites and OpenSSH's `ssh-keygen`. This automated check generates disposable Ed25519 keys outside the sandbox. It tests a different signer, a changed target, a different run, revocation followed by re-enrollment and a valid signature submitted twice. See [expected output](signed-trial.txt).
+
+### Manual check with two terminals
+
+Use a disposable test key. The following first-terminal commands create one in a temporary directory and print its path. Keep the private key outside the project. Only the public key is passed to AirSign.
+
+```bash
+review_dir=$(mktemp -d)
+ssh-keygen -q -t ed25519 -N '' -f "$review_dir/reviewer"
+echo "$review_dir/reviewer"
+ssh-keygen -lf "$review_dir/reviewer.pub"
+python3 -m phase0.signed enroll demo "$review_dir/reviewer.pub"
+python3 -m phase0.signed list
+python3 -m phase0.signed review demo
+```
+
+Check the enrolled fingerprint against the key fingerprint before starting review. The agent CLI exits before review. AirSign displays the exact JSON request and its temporary path. In the second terminal, replace KEY with the printed private key path and REQUEST with the printed approval.json path. Read the file first. Check the workspace path, reviewer name, fingerprint, mandate, target and full before and after text.
+
+```bash
+ssh-keygen -lf KEY.pub
+cat REQUEST
+```
+
+If you agree, sign that exact file in the second terminal.
+
+```bash
+ssh-keygen -Y sign -f KEY -n airsign-fixture-approval-v1 REQUEST
+```
+
+Return to the first terminal and enter `APPLY`. The 60-second window includes signing and verification. Pressing Enter alone rejects. After the demo, revoke the reviewer and remove the disposable key in the first terminal.
+
+```bash
+python3 -m phase0.signed revoke demo
+rm -- "$review_dir/reviewer" "$review_dir/reviewer.pub"
+rmdir -- "$review_dir"
+```
+
+The controller verifies the signature against its original request and rechecks the files and mandate. A single attempt consumes the request even on failure. A fresh request gets a random identifier, including after restart. The controller holds pending decisions in memory. The fingerprint identifies the enrolled key. This profile uses a temporary synthetic project with no concurrent external writers. The earlier unsigned profiles remain independent baseline experiments.
+
+
+### Reviewer access and revocation
+
+Run the commands from the same directory. The canonical directory path identifies the workspace. The exercise still edits only a disposable fixture. Reviewer names start with a lowercase letter and can contain lowercase letters, digits, underscores and hyphens up to 48 characters. Each name and fingerprint can appear only once per workspace. Revoke an existing entry before replacing it.
+
+The controller stores public keys and enrollment IDs in a private SQLite database under `$XDG_STATE_HOME/airsign-review-fixture` or `~/.local/state/airsign-review-fixture`. Keep this directory outside the workspace. The local OS account controls enrollment. Anyone running as that account can administer the roster. The experiment does not verify a person's identity or provide team roles. Reusing a directory path also reuses its roster.
+
+To test revocation, sign a pending request, run `python3 -m phase0.signed revoke demo` in the same workspace from another terminal, then submit `APPLY`. The pending edit is rejected, even if you enroll the same key again before submission. Request a new review after re-enrollment. The final enrollment check and edit share a database write lock. If an edit has already acquired that lock, revocation waits for it and cannot undo it. The unsigned baseline commands remain separate from this experiment.
+
+### Inspect signed review history
+
+Run this command from the same workspace and OS account, including after the reviewer has been revoked.
+
+```bash
+python3 -m phase0.signed history
+```
+
+Each JSON line is one event in database sequence order. Sequence numbers can have gaps because other workspaces share the database. Use `request_id` to group one attempt and `enrollment` to distinguish successive registrations of the same reviewer. The reviewer name and fingerprint identify the enrolled key targeted by a request. A rejected signature does not establish who submitted it.
+
+For a successful edit, look for `requested`, `approved` and `applied` in that order. The UTC timestamp on `approved` records when the controller accepted the signature. The action `fixture.normalize_whitespace.v1` is the fixed whitespace edit. Compare `proposal_sha256` with the SHA-256 digest of the exact approval.json bytes, including the final newline, while the request file is available.
+
+| Last event for a request | Interpretation |
+| --- | --- |
+| requested | No decision was recorded. |
+| rejected, disconnected, timeout, expired, invalid_signature, unavailable, changed, enrollment_changed | The controller refused the request before applying the edit. |
+| approved | The controller accepted the signature. Execution is unconfirmed. Check the actual state before retrying. |
+| stopped | The controller stopped after approval and before the edit. |
+| failed | Application or verification failed. This does not guarantee rollback. |
+| applied | The controller applied the edit and verified the fixture. |
+
+Enrollment and revocation commit with their history entries. Approval commits before the file write. If approval cannot be recorded, the controller skips the edit. If result storage fails after the write, the controller reports an unknown outcome. History never reruns a request. The database is writable by the local owner and offers no independent proof against tampering.
+
+The history command omits workspace paths, raw files, signatures, keys and exception details. The private SQLite database still stores the workspace path and the roster stores active public keys. History retains reviewer names and fingerprints after revocation. The automated trial uses temporary storage. Manual reviews use persistent state.
+
+### Recover an interrupted signed edit
+
+From the same workspace, OS account and state directory, run the following after an unexpected controller exit.
+
+```bash
+python3 -m phase0.signed recover
+python3 -m phase0.signed history
+```
+
+Recovery inspects the single synthetic target on disk. It never launches the agent, runs project code, writes to the target or submits another approval. It prints one JSON line per recovered request. Match the request ID to the history entry. A second invocation prints nothing for an already recorded observation.
+
+| Observation | Meaning |
+| --- | --- |
+| `observed_before` | Current bytes match the original. |
+| `observed_after` | Current bytes match the approved edit. |
+| `observed_conflict` | Current bytes match neither version. Preserve them for inspection. |
+| `observed_unavailable` | Evidence is missing, unsafe to read or belongs to another file. The outcome remains unknown. |
+
+An observation describes the current file. It cannot establish who wrote it, whether it changed and was reverted, or whether tests passed. Only the original controller can record `applied`. Do not retry an uncertain operation automatically.
+
+The approval transaction saves the temporary fixture path, filesystem identities and expected hashes in private SQLite state. The terminal event or recovery observation removes this metadata in the same transaction. Even an unavailable observation closes the recovery attempt. Cleanup of the temporary directory can make inspection impossible. Approvals recorded before this feature lack recovery metadata and remain unconfirmed. The owner can edit local state. Use this experiment with disposable data and no concurrent external writers.
+
+Recovery requires an exclusive Linux directory lock across the local review store. A busy controller prevents recovery. If the history write fails, rerun recovery once storage is available. The observation and metadata removal roll back together.
+
+Run `python3 -m unittest phase0.test_recovery` to exercise abrupt process exits before a write, after a partial write and after a verified edit but before its result commits.

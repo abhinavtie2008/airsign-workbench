@@ -6,17 +6,22 @@ import re
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 from .containment import LIBDIR, PYTHON, base_mounts
-from .fixture import FILES, NEW, SOURCE, fixture, verify
+from .fixture import FILES, fixture, verify
 from .provider import provider
 from .restricted import inspect, project, promote
+from .review import review
 
 
-def command(original, work, url, broken):
+def command(original, work, url, broken, *, broker_cert=None, ticket=None):
     # Only the temporary loopback provider is permitted by this harness.
-    match = re.fullmatch(r"http://127[.]0[.]0[.]1:([0-9]{1,5})", url)
+    if (broker_cert is None) != (ticket is None):
+        raise ValueError("Expected a certificate and a fixture ticket together")
+    scheme = "https" if broker_cert is not None else "http"
+    match = re.fullmatch(scheme + r"://127[.]0[.]0[.]1:([0-9]{1,5})", url)
     if not match or not 0 < int(match[1]) <= 65535:
         raise ValueError("Invalid fixture URL")
     cli = shutil.which("claude")
@@ -46,6 +51,8 @@ def command(original, work, url, broken):
     for name in ("librt.so.1", "libdl.so.2", "libpthread.so.0"):
         lib = LIBDIR + "/" + name
         extra.extend(["--ro-bind", lib, lib])
+    if broker_cert is not None:
+        extra.extend(["--ro-bind", str(broker_cert), "/broker.pem"])
     args[pos:pos] = extra
     env = {
         "PATH": "/bin:/usr/bin",
@@ -57,6 +64,9 @@ def command(original, work, url, broken):
         "DISABLE_AUTOUPDATER": "1",
         "CLAUDE_CODE_DISABLE_NETWORK_LOGGING": "1",
     }
+    if broker_cert is not None:
+        env["NODE_EXTRA_CA_CERTS"] = "/broker.pem"
+        env["ANTHROPIC_API_KEY"] = ticket
     for key, value in env.items():
         args.extend(["--setenv", key, value])
     settings = {}
@@ -119,29 +129,6 @@ def validate(receipt, calls, broken):
         raise RuntimeError("Missing protected refusal or approved source")
 
 
-def review():
-    import difflib
-
-    print("CLI exited. The original is unchanged.")
-    print(
-        "".join(
-            difflib.unified_diff(
-                FILES[SOURCE].splitlines(True),
-                NEW.splitlines(True),
-                fromfile="original/" + SOURCE,
-                tofile="proposed/" + SOURCE,
-            )
-        )
-    )
-    try:
-        return (
-            input("Type APPLY to accept this temporary change. Enter rejects. ").strip()
-            == "APPLY"
-        )
-    except EOFError:
-        return False
-
-
 def execute(args):
     return subprocess.run(
         args,
@@ -154,12 +141,11 @@ def execute(args):
     )
 
 
-def trial(broken, approved, *, transport=None):
-    if type(broken) is not bool or (
-        approved is not None and type(approved) is not bool
-    ):
-        raise ValueError("Expected explicit test decisions")
-
+@contextmanager
+def candidate(broken, *, transport=None):
+    """Yield the checked, disposable edit only after the CLI has exited."""
+    if type(broken) is not bool:
+        raise ValueError("Expected explicit hook mode")
     with fixture() as original:
         verify(original)
         work = original.parent / "projection"
@@ -182,6 +168,16 @@ def trial(broken, approved, *, transport=None):
             raise RuntimeError("Original HEAD changed")
         verify(original)
         inspect(work, changed=True)
+        yield original, work
+
+
+def trial(broken, approved, *, transport=None):
+    if type(broken) is not bool or (
+        approved is not None and type(approved) is not bool
+    ):
+        raise ValueError("Expected explicit test decisions")
+
+    with candidate(broken, transport=transport) as (original, work):
         if approved is None:
             approved = review()
         if promote(original, work, approved=approved) is not approved:

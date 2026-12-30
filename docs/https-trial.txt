@@ -1,0 +1,4 @@
+PASS failed hooks | original refused | marker absent | scratch patched | rejected and unchanged
+PASS HTTPS untrusted | zero accepted requests | unchanged
+PASS HTTPS identity mismatch | zero accepted requests | unchanged
+PASS HTTPS credential denied | zero accepted requests | unchanged

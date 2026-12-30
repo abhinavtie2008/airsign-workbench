@@ -125,7 +125,9 @@ def claude_events(step, case, repo):
 
 
 @contextmanager
-def provider(repo, case, *, denials=None):
+def provider(repo, case, *, denials=None, tls=None, api_key=None):
+    if (tls is None) != (api_key is None):
+        raise ValueError("HTTPS fixture requires both TLS and a disposable key")
     observations = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -140,6 +142,12 @@ def provider(repo, case, *, denials=None):
                     denials.append((hosts, self.path.split("?")[0]))
                     self.send_error(403, "Fixture destination denied")
                     return
+            if api_key is not None and (
+                self.headers.get_all("x-api-key", []) != [api_key]
+                or "Authorization" in self.headers
+            ):
+                self.send_error(403, "Fixture credential denied")
+                return
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             if not self.path.split("?")[0].endswith(("/responses", "/messages")):
                 self.send_error(404)
@@ -178,12 +186,16 @@ def provider(repo, case, *, denials=None):
                 self.wfile.write(f"event: {event}\ndata: {data}\n\n".encode())
 
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        scheme = "http"
+        if tls is not None:
+            server.socket = tls.wrap_socket(server.socket, server_side=True)
+            scheme = "https"
         worker = threading.Thread(
             target=server.serve_forever, args=(0.05,), daemon=True
         )
         worker.start()
         try:
-            yield f"http://127.0.0.1:{server.server_port}", observations
+            yield f"{scheme}://127.0.0.1:{server.server_port}", observations
         finally:
             server.shutdown()
             worker.join()
