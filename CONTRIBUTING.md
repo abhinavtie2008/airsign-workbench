@@ -6,7 +6,7 @@ Keep credentials, private code and raw agent transcripts out of issues and pull 
 
 ## Local development
 
-Use Linux with Git, Python 3.12 and uv 0.13.15. A Windows contributor can use a Linux environment, but Windows and WSL support have not been verified. Start from a fresh clone or the extracted repository. The ZIP also includes a Git bundle. Run `git clone airsign-workbench.bundle workbench-clone` beside the bundle to restore history.
+Use Linux with Git, OpenSSH (including ssh-keygen), OpenSSL, Python 3.12 and uv 0.13.15. A Windows contributor can use a Linux environment, but Windows and WSL support have not been verified. Start from a fresh clone or the extracted repository. The ZIP also includes a Git bundle. Run `git clone airsign-workbench.bundle workbench-clone` beside the bundle to restore history.
 
 1. Run `uv sync --locked` once to populate the environment. For a warm cache and existing interpreter use `uv sync --locked --offline`.
 2. Run `uv run --locked --offline python scripts/check.py` before opening a PR. This runs Ruff, formatting, strict mypy, pytest, Phase 0 unit tests, the disposable fixture, and installed CLI smoke tests. The fixture first confirms an intentional assertion failure and then applies a known fix to temporary files.
