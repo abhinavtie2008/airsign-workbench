@@ -1,0 +1,68 @@
+name: Linux trials
+
+# The sandbox trials in phase0/ back the project's security claims, and the unit
+# tests in ci.yml do not start the sandbox or the CLI. This runs them end to end.
+# They use a scripted local provider, synthetic files and no credentials.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "phase0/**"
+      - "runtime/**"
+      - "docs/*-trial.txt"
+      - "scripts/linux-trials.sh"
+      - ".github/workflows/linux-trials.yml"
+      - "pyproject.toml"
+      - "uv.lock"
+  schedule:
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-trials-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  trials:
+    # Manual dispatch can select another ref. Only run the reviewed main tree.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    name: Sandbox trials (Debian 13)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Allow nested user namespaces only for the trial container. Keep the
+      # host's Ubuntu namespace policy and Docker's default capability set.
+      - name: Register a disposable AppArmor profile for bubblewrap
+        run: |
+          sudo apparmor_parser -a <<'PROFILE'
+          abi <abi/4.0>,
+          profile airsign-trials flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+      - name: Run the trials in Debian 13
+        env:
+          # trixie-slim. Dependabot does not update this or the versions below.
+          IMAGE: debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+          CLAUDE_VERSION: "2.1.358"
+          UV_VERSION: "0.13.15"
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          # Docker's default syscall filter blocks nested mounts and unshare.
+          docker run --rm --security-opt apparmor=airsign-trials \
+            --security-opt seccomp=unconfined \
+            -e CLAUDE_VERSION -e UV_VERSION \
+            -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/out:/out" \
+            "$IMAGE" bash /src/scripts/linux-trials.sh
+      - name: Publish the readiness report
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/out/Readiness.md" ]]; then
+            cat "$RUNNER_TEMP/out/Readiness.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
