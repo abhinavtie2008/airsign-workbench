@@ -255,3 +255,23 @@ This also accepts the full 48-character hexadecimal run ID of a signed review. T
 The lookup prints one JSON object per recorded event in sequence order. For example, `gate_authorized` followed by `gate_delivered` shows that the gate released the request. Look for a separate tool report and effect check before drawing conclusions about execution. A blocked action may have only one row. The lookup cannot reconstruct missing events or recover temporary trials run without `--record`.
 
 Exit status 0 means matching rows were found. Status 1 means no matching history in this workspace, including when no database exists. Status 2 indicates invalid input or a read error. A filtered lookup opens the database read-only and leaves older schemas unchanged.
+
+### Explain the recorded outcome
+
+Add `--summary` to a single-action lookup. Replace the example ID with the full ID of a recorded action.
+
+```sh
+uv run --locked --offline python -m phase0.signed history --action aa99bc00-0000-4000-8000-000000000000 --summary
+```
+
+For example, an edit with a successful tool report and a failed comparison prints the following lines.
+
+```text
+Edit a file in the scratch copy
+The gate authorized the request.
+The gate delivered the request.
+The tool reported success.
+File check found a mismatch with the expected state.
+```
+
+The summary describes existing evidence. It performs no new checks, edits or recovery. A missing tool report or file check leaves the outcome uncertain. A recovery observation describes the content found later and cannot identify who wrote it. Exit status 0 means the lookup found events, even if the action was blocked. Omit `--summary` for the original JSON rows.

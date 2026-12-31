@@ -18,6 +18,7 @@ from .fixture import MANDATE, SOURCE, verify
 from .restricted import inspect, promote
 from .review import TIMEOUT, read_decision
 from .reviewers import EnrollmentChanged, Roster
+from .summary import describe
 
 NAMESPACE = "airsign-fixture-approval-v1"
 LIMIT = 4096
@@ -288,6 +289,11 @@ def main():
         metavar="ID",
         help="Show only this full action UUID or signed request ID",
     )
+    history.add_argument(
+        "--summary",
+        action="store_true",
+        help="Explain one recorded action in plain language (requires --action)",
+    )
     commands.add_parser("recover")
     for action in ("enroll", "revoke", "review"):
         command = commands.add_parser(action)
@@ -295,6 +301,8 @@ def main():
         if action == "enroll":
             command.add_argument("public_key", type=Path)
     args = parser.parse_args()
+    if args.command == "history" and args.summary and args.action is None:
+        history.error("--summary requires --action ID")
     if args.command is None:
         trial()
         return 0
@@ -314,6 +322,9 @@ def main():
                     file=sys.stderr,
                 )
                 return 1
+            if args.summary:
+                print(describe(events))
+                return 0
             for event in events:
                 print(json.dumps(event, sort_keys=True))
             return 0

@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from . import signed
 from .reviewers import Roster
+from .summary import describe
 
 
 class ActionHistoryTests(unittest.TestCase):
@@ -102,3 +103,70 @@ class ActionHistoryTests(unittest.TestCase):
         self.seed()
         self.roster.path.chmod(0o644)
         self.assertEqual(self.run_history("--action", self.action)[:2], (2, ""))
+
+    def test_summary_requires_one_known_action(self):
+        self.assertEqual(self.run_history("--summary")[:2], (2, ""))
+        self.assertEqual(
+            self.run_history("--action", self.action, "--summary")[:2], (1, "")
+        )
+        self.assertFalse(self.state.exists())
+
+    def test_summary_separates_delivery_report_and_file_check(self):
+        self.seed()
+        args = ("--action", self.action, "--summary")
+        before = self.roster.path.read_bytes()
+        status, out, err = self.run_history(*args)
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("No tool result", out)
+        self.assertNotIn("time limit", out)
+        self.assertEqual(self.roster.path.read_bytes(), before)
+        self.roster.gate_event(self.action, "a" * 64, "edit", "tool_reported_success")
+        self.assertIn("No independent file check", self.run_history(*args)[1])
+        self.roster.gate_event(self.action, "a" * 64, "edit", "effect_mismatch")
+        out = self.run_history(*args)[1]
+        self.assertIn("tool reported success", out)
+        self.assertIn("mismatch", out)
+        self.assertNotIn("Incomplete", out)
+        self.assertEqual(
+            json.loads(self.run_history(*args[:2])[1].splitlines()[-1])["event"],
+            "effect_mismatch",
+        )
+
+    def test_block_reasons_are_bounded(self):
+        row = dict(
+            action="fixture.gate.edit", event="gate_blocked", block_reason="rejected"
+        )
+        self.assertIn("rejection", describe([row]))
+        for reason in (None, "PRIVATE_SAMPLE"):
+            out = describe([dict(row, block_reason=reason)])
+            self.assertIn("reason is unknown", out)
+            self.assertNotIn("PRIVATE_SAMPLE", out)
+
+    def test_signed_approval_and_recovery(self):
+        rows = [
+            dict(action="fixture.normalize_whitespace.v1", event=e)
+            for e in ("requested", "approved")
+        ]
+        self.assertIn("No edit outcome", describe(rows))
+        out = describe([*rows, dict(event="observed_after")])
+        self.assertIn("Recovery found the proposed content", out)
+        self.assertNotIn("applied and verified", out)
+        self.assertIn("cannot establish", out)
+
+    def test_error_and_uncertain_delivery(self):
+        row = dict(action="fixture.gate.edit", event="gate_authorized")
+        self.assertIn("Delivery is unconfirmed", describe([row]))
+        self.assertIn(
+            "Execution is unconfirmed",
+            describe([row, dict(event="gate_delivery_unknown")]),
+        )
+        out = describe(
+            [
+                row,
+                dict(event="gate_delivered"),
+                dict(event="tool_reported_error"),
+                dict(event="effect_unavailable"),
+            ]
+        )
+        self.assertIn("reported an error", out)
+        self.assertIn("could not verify", out)
