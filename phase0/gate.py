@@ -25,7 +25,15 @@ from .integration import Scenario
 from .provider import claude_events
 from .restricted import inspect, project
 from .review import TIMEOUT, read_decision
-from .reviewers import Roster
+from .reviewers import EnrollmentChanged, Roster
+
+REFUSALS = {
+    b"reject": "rejected",
+    b"timeout": "timeout",
+    b"invalid": "invalid",
+    b"unavailable": "unavailable",
+    b"disconnected": "disconnected",
+}
 
 
 def expected_frame(step, profile, original):
@@ -60,9 +68,14 @@ class Gate:
         self.step = 0
         self.closed = False
 
-    def record(self, event):
+    def record(self, event, reason=None):
         self.audit.gate_event(
-            self.request_id, self.digest, self.operation, event, self.grant
+            self.request_id,
+            self.digest,
+            self.operation,
+            event,
+            self.grant,
+            block_reason=reason,
         )
 
     def observe(self, body):
@@ -122,7 +135,7 @@ class Gate:
         self.operation = "unknown"
         self.grant = None
         if data != expected_frame(self.step, self.profile, case.original):
-            self.record("gate_blocked")
+            self.record("gate_blocked", "unexpected_response")
             yield False
             return
         if self.step == len(self.plan):
@@ -130,12 +143,20 @@ class Gate:
             return
         with ExitStack() as locks:
             try:
-                allowed = self.check(data, locks)
+                outcome = self.check(data, locks)
+            except EnrollmentChanged:
+                outcome = "enrollment_changed"
+            except (BrokenPipeError, ConnectionResetError):
+                outcome = "disconnected"
             except Exception:
                 # No exception text or provider bytes in the refusal.
-                allowed = False
+                outcome = "check_failed"
+            allowed = outcome == "authorized"
             try:
-                self.record("gate_authorized" if allowed else "gate_blocked")
+                if allowed:
+                    self.record("gate_authorized")
+                else:
+                    self.record("gate_blocked", outcome)
             except (OSError, sqlite3.Error, ValueError):
                 allowed = False
             if not allowed:
@@ -158,11 +179,11 @@ class Gate:
         decision = case.propose(operation, path)
         self.request_id = decision.action_id
         if decision.outcome == "deny" or path != SOURCE:
-            return False
+            return "policy_denied"
         self.channel.settimeout(self.timeout)
         if operation == "edit":
             if decision.outcome != "review":
-                return False
+                return "policy_denied"
             grant = case.roster.lookup("demo")
             message = json.dumps(
                 {
@@ -175,18 +196,29 @@ class Gate:
                 sort_keys=True,
             ).encode()
             deadline = time.monotonic() + self.timeout
-            self.channel.sendall(message)
-            proof = self.channel.recv(signed.LIMIT + 1)
+            try:
+                self.channel.sendall(message)
+                proof = self.channel.recv(signed.LIMIT + 1)
+            except TimeoutError:
+                return "timeout"
+            if not proof:
+                return "disconnected"
+            if proof in REFUSALS:
+                return REFUSALS[proof]
             if not signed.valid_signature(grant.public, message, proof):
-                return False
+                return "invalid_authorization"
         elif decision.outcome != "allow":
-            return False
+            return "policy_denied"
         else:
             # Automatic liveness acknowledgement, never a human read prompt.
             ping = decision.action_id.bytes
-            self.channel.sendall(ping)
-            if self.channel.recv(17) != ping:
-                return False
+            try:
+                self.channel.sendall(ping)
+                reply = self.channel.recv(17)
+            except TimeoutError:
+                return "timeout"
+            if reply != ping:
+                return "invalid_authorization" if reply else "disconnected"
         # Recheck after waiting, holding both locks through delivery.
         store = locks.enter_context(
             registry(
@@ -198,18 +230,20 @@ class Gate:
         sid = case.session.binding.session_id
         current = store.require_current(sid, decision.binding)
         if current != case.session or replay(store, sid)[-1] != decision:
-            return False
+            return "check_failed"
         if operation == "edit":
             locks.enter_context(case.roster.authorize(grant))
             self.grant = grant
             inspect(case.work)
             if time.monotonic() >= deadline:
-                return False
-        return (
+                return "timeout"
+        if not (
             0
             <= (datetime.now(UTC) - current.recorded_at).total_seconds()
             < current.mandate.limits.max_seconds
-        )
+        ):
+            return "session_expired"
+        return "authorized"
 
 
 def prompt(message, fd, original, timeout=TIMEOUT):
@@ -244,7 +278,9 @@ def prompt(message, fd, original, timeout=TIMEOUT):
     )
     print(f"Type {token} and press Enter within {timeout} seconds to approve.")
     print("Press Enter to reject. Any other input also rejects.", flush=True)
-    return read_decision(fd, timeout, confirmation=(token + "\n").encode())
+    return read_decision(
+        fd, timeout, confirmation=(token + "\n").encode(), distinguish_invalid=True
+    )
 
 
 def reviewer(case, peer, mode):
@@ -264,7 +300,14 @@ def reviewer(case, peer, mode):
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 decision = "unavailable"
             print("Review", decision, flush=True)
-            mode = "approve" if decision == "approved" else "reject"
+            if decision != "approved":
+                reply = next(
+                    (key for key, value in REFUSALS.items() if value == decision),
+                    b"unavailable",
+                )
+                peer.sendall(reply)
+                return REFUSALS[reply]
+            mode = "approve"
         if mode == "approve":
             peer.sendall(signed.sign(case.key, message))
         elif mode == "reject":
@@ -321,9 +364,7 @@ def trial(mode, audit=None):
         inspect(work, changed=approved)
         verify(original)
         ids = {item["action_id"] for item in case.timeline()}
-        rows = [
-            row["event"] for row in gate.audit.history() if row["request_id"] in ids
-        ]
+        rows = [row for row in gate.audit.history() if row["request_id"] in ids]
         expected_events = []
         for effect in ("effect_unchanged", "effect_edit_matched")[:steps]:
             expected_events.extend(
@@ -331,7 +372,14 @@ def trial(mode, audit=None):
             )
         if not approved:
             expected_events.append("gate_blocked")
-        if rows != expected_events:
+            expected_reason = {
+                "deny": "policy_denied",
+                "reject": "rejected",
+                "disconnect": "disconnected",
+            }.get(mode, mode)
+            if not rows or rows[-1]["block_reason"] != expected_reason:
+                raise RuntimeError("Gate reason mismatch")
+        if [row["event"] for row in rows] != expected_events:
             raise RuntimeError("Gate history mismatch")
         print(f"PASS {mode} | tool results {steps} | original unchanged")
 

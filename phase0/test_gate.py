@@ -2,6 +2,7 @@
 
 import json
 import socket
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -90,19 +91,75 @@ class GateTests(unittest.TestCase):
                 self.case.roster.revoke("demo")
             if mode == "alter":
                 message += b" "
-            if mode != "timeout":
+            if isinstance(mode, bytes):
+                self.peer.sendall(mode)
+            elif mode == "disconnect":
+                self.peer.close()
+            elif mode != "timeout":
                 self.peer.sendall(signed.sign(self.case.key, message))
             self.assertEqual(pending.result(), mode == "approve")
             self.assertFalse(self.release(self.edit))
 
+    def assert_block(self, reason):
+        rows = self.gate.audit.history()
+        self.assertEqual(rows[-1]["event"], "gate_blocked")
+        self.assertEqual(rows[-1]["block_reason"], reason)
+        self.assertTrue(all(row["block_reason"] is None for row in rows[:-1]))
+        self.assertNotIn("PRIVATE_SAMPLE", json.dumps(rows))
+
+    def test_rejected(self):
+        self.review(b"reject")
+        self.assert_block("rejected")
+
+    def test_invalid_phrase(self):
+        self.review(b"invalid")
+        self.assert_block("invalid")
+
+    def test_disconnected_during_review(self):
+        self.review("disconnect")
+        self.assert_block("disconnected")
+
+    def test_unknown_reply_is_never_saved(self):
+        self.review(b"PRIVATE_SAMPLE")
+        self.assert_block("invalid_authorization")
+
+    def test_reason_validation(self):
+        audit = self.gate.audit
+        for event, reason in (
+            ("gate_blocked", "PRIVATE_SAMPLE"),
+            ("gate_authorized", "rejected"),
+            ("gate_blocked", None),
+        ):
+            with self.assertRaises(ValueError):
+                audit.gate_event(
+                    gate.uuid4(), "0" * 64, "edit", event, block_reason=reason
+                )
+        self.assertEqual(audit.history(), [])
+
+    def test_older_history_remains_readable(self):
+        audit = self.gate.audit
+        audit.gate_event(
+            gate.uuid4(), "0" * 64, "edit", "gate_blocked", block_reason="timeout"
+        )
+        old = audit.history()[0]
+        with sqlite3.connect(audit.path) as db:
+            db.execute("ALTER TABLE review_history DROP COLUMN block_reason")
+        db.close()
+        self.assertEqual(audit.history(), [dict(old, block_reason=None)])
+        self.review(b"unavailable")
+        self.assert_block("unavailable")
+
     def test_timeout_during_review(self):
         self.review("timeout")
+        self.assert_block("timeout")
 
     def test_revoked_while_waiting(self):
         self.review("revoke")
+        self.assert_block("enrollment_changed")
 
     def test_signature_for_changed_message(self):
         self.review("alter")
+        self.assert_block("invalid_authorization")
 
     def test_wait_and_release_only_once(self):
         self.review("approve")

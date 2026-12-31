@@ -96,6 +96,11 @@ class Roster:
                     fingerprint TEXT NOT NULL, enrollment TEXT NOT NULL,
                     request_id TEXT, proposal_sha256 TEXT, action TEXT,
                     UNIQUE(workspace,request_id,event))""")
+                columns = db.execute("PRAGMA table_info(review_history)")
+                if "block_reason" not in {row[1] for row in columns}:
+                    db.execute(
+                        "ALTER TABLE review_history ADD COLUMN block_reason TEXT"
+                    )
                 db.execute("""CREATE TABLE IF NOT EXISTS review_recovery(
                     workspace TEXT NOT NULL, request_id TEXT NOT NULL,
                     proposal_sha256 TEXT NOT NULL, root TEXT NOT NULL, identity TEXT NOT NULL,
@@ -152,8 +157,27 @@ class Roster:
             ),
         )
 
-    def gate_event(self, request_id, digest, operation, event, grant=None):
+    def gate_event(
+        self, request_id, digest, operation, event, grant=None, *, block_reason=None
+    ):
         """Append a closed set of fixture events without saving tool payloads."""
+        if event == "gate_blocked":
+            if block_reason not in {
+                "unexpected_response",
+                "policy_denied",
+                "check_failed",
+                "disconnected",
+                "timeout",
+                "rejected",
+                "invalid",
+                "unavailable",
+                "invalid_authorization",
+                "enrollment_changed",
+                "session_expired",
+            }:
+                raise ValueError("Invalid block reason")
+        elif block_reason is not None:
+            raise ValueError("Unexpected block reason")
         if operation not in {"read", "edit", "unknown"} or not re.fullmatch(
             "[0-9a-f]{64}", digest
         ):
@@ -187,7 +211,7 @@ class Roster:
             db.execute(
                 """INSERT INTO review_history(
                 workspace,recorded_at,event,reviewer,fingerprint,enrollment,
-                request_id,proposal_sha256,action) VALUES(?,?,?,?,?,?,?,?,?)""",
+                request_id,proposal_sha256,action,block_reason) VALUES(?,?,?,?,?,?,?,?,?,?)""",
                 (
                     str(self.root),
                     datetime.now(UTC).isoformat(),
@@ -198,6 +222,7 @@ class Roster:
                     str(request_id),
                     digest,
                     action,
+                    block_reason,
                 ),
             )
 
@@ -209,7 +234,7 @@ class Roster:
                 for row in db.execute(
                     """
                 SELECT sequence,recorded_at,event,reviewer,fingerprint,enrollment,
-                       request_id,proposal_sha256,action
+                       request_id,proposal_sha256,action,block_reason
                 FROM review_history WHERE workspace=? ORDER BY sequence""",
                     (str(self.root),),
                 )

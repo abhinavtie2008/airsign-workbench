@@ -6,6 +6,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Redacted reasons for withheld scripted actions in review history (#23).
 - Interactive terminal review of one scripted scratch edit before the sandbox receives it (#21).
 - Independent checks of fixture working files after each scripted tool report (#19).
 - Optional persistent audit history for scripted tool decisions, broker delivery and reported results (#17).

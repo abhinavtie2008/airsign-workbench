@@ -45,9 +45,10 @@ class TerminalReviewTests(unittest.TestCase):
             self.assertIn(value, self.output.getvalue())
 
     def test_reject_wrong_or_stale_code(self):
-        for answer in (b"\n", b"APPLY\n", b"APPLY AA99BD\n", b"APPLY AA99BC!\n"):
+        self.assertEqual(self.decide(b"\n"), "rejected")
+        for answer in (b"APPLY\n", b"APPLY AA99BD\n", b"APPLY AA99BC!\n"):
             with self.subTest(answer=answer):
-                self.assertEqual(self.decide(answer), "rejected")
+                self.assertEqual(self.decide(answer), "invalid")
 
     def test_incomplete_input_expires(self):
         self.assertEqual(self.decide(b"APPLY AA99BC"), "timeout")

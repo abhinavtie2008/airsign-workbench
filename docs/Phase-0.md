@@ -221,3 +221,23 @@ The agent reads the permitted file in its disposable workspace. The broker then 
 The command runs a single interactive trial. Leave off `--record` for temporary history. A passing rejection means the trial confirmed the edit was withheld. Neither choice promotes files to the original. The scratch copy is removed when the trial ends.
 
 Both input and output must be terminals. The confirmation code comes from the current action ID. The controller uses a disposable demo key to sign after confirmation. Terminal access does not authenticate a specific person, and a program controlling the terminal can answer the prompt. The 60-second deadline covers the operator response. The gate allows three additional seconds for signing and checks. Only this interactive trial extends the launcher timeouts. The default scripted matrix remains automated.
+
+### Why a scripted action was withheld
+
+For a recorded trial, find the last event for the action ID in review history. A new `gate_blocked` row includes a `block_reason`. Older rows and other events have a null reason. Opening the database adds the column without guessing reasons for past decisions.
+
+| Reason | What the gate observed |
+| --- | --- |
+| `rejected` | The controller reported a refusal, such as pressing Enter on an empty line. |
+| `invalid` | The typed phrase did not match. |
+| `timeout` | The controller or gate deadline elapsed. |
+| `disconnected` | Input ended or the controller connection closed. |
+| `unavailable` | The controller could not present or complete the review. |
+| `invalid_authorization` | The response failed the signature or liveness check. |
+| `enrollment_changed` | The reviewer enrollment changed before release. |
+| `policy_denied` | The policy result did not permit the requested step. |
+| `session_expired` | The session was outside its time window. |
+| `unexpected_response` | The response differed from the scripted frame. |
+| `check_failed` | Another required check failed. |
+
+Reasons describe observations at the gate. A controller can report a refusal without proving who entered it. Only fixed labels are stored in this field. If history cannot be written, the gate withholds the action and a reason may be missing.
