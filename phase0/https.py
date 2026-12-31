@@ -7,7 +7,7 @@ import ssl
 import subprocess
 import tempfile
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -86,7 +86,7 @@ def forward(port, trust, key, body):
 
 
 @contextmanager
-def broker(port, trust, key, ticket, listener_tls):
+def broker(port, trust, key, ticket, listener_tls, *, gate=None):
     outcomes = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -123,10 +123,16 @@ def broker(port, trust, key, ticket, listener_tls):
             if outcome != "accepted":
                 self.send_error(403)
                 return
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.end_headers()
-            self.wfile.write(data)
+            with (
+                gate.release(data) if gate is not None else nullcontext(True)
+            ) as allowed:
+                if not allowed:
+                    self.send_error(403)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(data)
 
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
         server.socket = listener_tls.wrap_socket(server.socket, server_side=True)
@@ -141,7 +147,7 @@ def broker(port, trust, key, ticket, listener_tls):
             worker.join()
 
 
-def exercise(original, work, broken, case):
+def exercise(original, work, broken, case, *, gate=None):
     key = secrets.token_hex(32)
     ticket = secrets.token_hex(24)
     with tempfile.TemporaryDirectory() as tmp:
@@ -149,7 +155,8 @@ def exercise(original, work, broken, case):
         if case == "untrusted":
             trust = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         supplied = secrets.token_hex(32) if case == "credential denied" else key
-        with provider(original, "combined", tls=server, api_key=key, denials=[]) as (
+        profile = "combined" if gate is None else gate.profile
+        with provider(original, profile, tls=server, api_key=key, denials=[]) as (
             url,
             calls,
         ):
@@ -157,7 +164,7 @@ def exercise(original, work, broken, case):
             local_dir = Path(tmp) / "local"
             local_dir.mkdir()
             listener_tls, _ = contexts(local_dir)
-            with broker(port, trust, supplied, ticket, listener_tls) as (
+            with broker(port, trust, supplied, ticket, listener_tls, gate=gate) as (
                 local,
                 outcomes,
             ):
@@ -170,7 +177,8 @@ def exercise(original, work, broken, case):
                     ticket=ticket,
                 )
                 result = combined.execute(network.launch(args, local))
-    if outcomes != [case] * (4 if case == "accepted" else 1):
+    expected = len(calls) if gate is not None else (4 if case == "accepted" else 1)
+    if outcomes != [case] * expected:
         raise RuntimeError(f"Unexpected HTTPS outcomes: {outcomes}")
     return result, calls
 

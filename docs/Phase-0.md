@@ -149,3 +149,24 @@ The agent first edits a disposable projection using scripted HTTPS responses. Af
 The simulation timeline stays unchanged when the controller applies a signed change. Look in the signed review history for evidence of application or recovery. The tests check that a skipped proposal, a revised session and a signature bound to a different action cannot authorize the edit. They also interrupt result storage and check that recovery observes the final bytes once without changing the simulation timeline.
 
 The integration harness uses disposable keys and automatically signs synthetic proposals. It does not intercept live provider requests, authorize general files, or enable protected mode. The installed wheel excludes the harness.
+
+### Withhold a scripted tool request before execution
+
+After the HTTPS and CLI setup, run the four scenarios with the local Claude Code CLI.
+
+```bash
+uv run --locked --offline python -m phase0.gate
+```
+
+The broker buffers a full scripted response before sending any bytes to Claude. It accepts only the next exact response in the fixture sequence. It records a simulated CLI policy decision for that specific action, then checks the controller connection for an allowed read. A protected read stops immediately. For an edit, the broker waits up to four seconds for a disposable reviewer signature covering the receipt, enrollment, scratch target and response digest. It rechecks the session and enrollment before delivery. A refused response closes the gate for that run.
+
+| Scenario | Tool results expected | Scratch copy |
+| --- | --- | --- |
+| Protected read | None | Unchanged |
+| Edit rejected | Allowed read only | Unchanged |
+| Reviewer disconnected | Allowed read only | Unchanged |
+| Edit approved | Allowed read and one edit | Fixed patch |
+
+The original stays unchanged in every case. The automated reviewer uses a local socket pair. This test exercises a pause with scripted decisions and disposable credentials. It does not ask a human, support arbitrary provider responses or apply changes to a real project. An action already released cannot be recalled. The gate is specific to this trial. The other broker trials remain separate baselines.
+
+Run `uv run --locked --offline python -m unittest phase0.test_gate` for offline checks including partial responses, controller loss, timeouts, key revocation and duplicate delivery. Compare the CLI run against [the expected trace](gate-trial.txt).

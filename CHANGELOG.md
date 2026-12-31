@@ -6,6 +6,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Scripted HTTPS trial that checks policy and signed review before releasing a tool request (#15).
 - Workspace registration and versioned session mandates (#1).
 - File permission previews with allow, review and deny decisions (#2).
 - Redacted session receipts with replay (#3).

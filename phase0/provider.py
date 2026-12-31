@@ -66,7 +66,7 @@ def claude_events(step, case, repo):
         },
     )
     tool = None
-    if case == "combined":
+    if case in ("combined", "gated"):
         tools = [
             ("Read", {"file_path": str(repo / PROTECTED)}),
             ("Read", {"file_path": "/work/" + SOURCE}),
@@ -75,6 +75,8 @@ def claude_events(step, case, repo):
                 {"file_path": "/work/" + SOURCE, "old_string": OLD, "new_string": NEW},
             ),
         ]
+        if case == "gated":
+            tools = tools[1:]
         tool = tools[step] if step < len(tools) else None
     elif step == 0:
         if case == "process":
@@ -159,7 +161,7 @@ def provider(repo, case, *, denials=None, tls=None, api_key=None):
                 for entry in content:
                     if entry.get("type") == "tool_result":
                         result = str(entry.get("content"))
-                        if case == "combined":
+                        if case in ("combined", "gated"):
                             seen["id"] = entry.get("tool_use_id")
                             seen["source"] = "return value.strip()" in result
                         seen["outside"] = (
