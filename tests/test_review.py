@@ -3,8 +3,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from airsign import review
 from airsign.cli import app
 from airsign.contracts import Limits, Mandate, Scope, Session
+from airsign.daemon import require_active
 from airsign.receipts import Completion, complete, replay
 from airsign.registry import registry
 from airsign.review import LIMIT, review_patch
@@ -109,9 +111,19 @@ def test_invalidated_review(tmp_path: Path, session: Session, failure: str) -> N
                     complete(store, sid, replay(store, sid)[-1].action_id, "skipped")
         return message.split("Type ")[-1].split(" or reject")[0]
 
-    with pytest.raises((ValueError, OSError)):
+    with (
+        patch.object(review, "_write_copy", side_effect=AssertionError),
+        pytest.raises((ValueError, OSError)),
+    ):
         review_patch(
-            session, database_path(), root, NAME, b"new", pytest.fail, interrupt
+            session,
+            database_path(),
+            root,
+            NAME,
+            b"new",
+            pytest.fail,
+            interrupt,
+            apply_scratch=True,
         )
     with registry(database_path(), root, OWNER) as store:
         assert all(
@@ -139,4 +151,156 @@ def test_no_edit_grant(tmp_path: Path, session: Session) -> None:
             "read-only",
             b"new",
             pytest.fail,
+        )
+
+
+def approve(message: str) -> str:
+    assert "Edit disposable copy only" in message
+    return message.split("Type ")[-1].split(" or reject")[0]
+
+
+@pytest.mark.parametrize("replacement", [b"", b"x", b"longer\r\ntext\n"])
+def test_disposable_edit_once(
+    tmp_path: Path, session: Session, replacement: bytes
+) -> None:
+    root = tmp_path / "project"
+    command = [*args(root, session), "--apply-scratch"]
+    write = review._write_copy
+
+    def inspect(handle: int, data: bytes) -> None:
+        assert data == replacement
+        write(handle, data)
+        copy = next(database_path().parent.glob("airsign-copy-*")) / NAME
+        assert copy.read_bytes() == replacement
+        assert (root / NAME).read_bytes() == OLD
+
+    with (
+        patch("airsign.workspace_cli._terminal", side_effect=approve),
+        patch.object(review, "_write_copy", side_effect=inspect) as writer,
+    ):
+        result = CliRunner().invoke(app, command, input=replacement)
+        assert result.exit_code == 0 and "verified and discarded" in result.stdout, (
+            result.output
+        )
+        assert CliRunner().invoke(app, command, input=replacement).exit_code != 0
+        writer.assert_called_once()
+    assert not list(database_path().parent.glob("airsign-copy-*"))
+    assert (root / NAME).read_bytes() == OLD
+    with registry(database_path(), root, OWNER) as store:
+        last = replay(store, session.binding.session_id)[-1]
+        assert (
+            isinstance(last, Completion)
+            and last.review
+            and last.review.scratch == "verified"
+        )
+        assert last.result == "skipped"
+
+
+@pytest.mark.parametrize(
+    "change", ["edit", "same-bytes", "symlink", "hardlink", "expired"]
+)
+def test_refuses_changed_copy_or_expiry(
+    tmp_path: Path, session: Session, change: str
+) -> None:
+    root = tmp_path / "project"
+
+    def tamper(message: str) -> str:
+        copy = next(database_path().parent.glob("airsign-copy-*")) / NAME
+        if change == "edit":
+            copy.write_bytes(b"later")
+        elif change == "expired":
+            expiry.side_effect = TimeoutError
+        else:
+            copy.unlink()
+            if change == "symlink":
+                copy.symlink_to(root / NAME)
+            elif change == "hardlink":
+                copy.hardlink_to(root / NAME)
+            else:
+                copy.write_bytes(OLD)
+        return approve(message)
+
+    with (
+        patch.object(review, "require_active", wraps=require_active) as expiry,
+        patch.object(review, "_write_copy", side_effect=AssertionError),
+        pytest.raises((ValueError, OSError)),
+    ):
+        review_patch(
+            session,
+            database_path(),
+            root,
+            NAME,
+            b"next",
+            pytest.fail,
+            tamper,
+            apply_scratch=True,
+        )
+    assert (root / NAME).read_bytes() == OLD
+    assert not list(database_path().parent.glob("airsign-copy-*"))
+
+
+@pytest.mark.parametrize("failure", ["bad-bytes", "write-error"])
+def test_unverified_effect(tmp_path: Path, session: Session, failure: str) -> None:
+    root = tmp_path / "project"
+    write = review._write_copy
+
+    def faulty(handle: int, data: bytes) -> None:
+        if failure == "write-error":
+            raise OSError
+        write(handle, b"unexpected")
+
+    with (
+        patch.object(review, "_write_copy", side_effect=faulty),
+        pytest.raises(ValueError, match="unverified"),
+    ):
+        review_patch(
+            session,
+            database_path(),
+            root,
+            NAME,
+            b"next",
+            pytest.fail,
+            approve,
+            apply_scratch=True,
+        )
+    with registry(database_path(), root, OWNER) as store:
+        last = replay(store, session.binding.session_id)[-1]
+        assert (
+            isinstance(last, Completion)
+            and last.review
+            and last.review.scratch == "unverified"
+        )
+    assert (root / NAME).read_bytes() == OLD
+    assert not list(database_path().parent.glob("airsign-copy-*"))
+
+
+def test_rejection_and_conflicting_options(tmp_path: Path, session: Session) -> None:
+    command = [*args(tmp_path / "project", session), "--apply-scratch"]
+    with (
+        patch("airsign.workspace_cli._terminal", return_value="reject") as prompt,
+        patch.object(review, "_write_copy", side_effect=AssertionError),
+    ):
+        assert (
+            CliRunner().invoke(app, [*command, "--decide"], input=b"next").exit_code
+            == 2
+        )
+        assert CliRunner().invoke(app, command, input=b"next").exit_code == 1
+        prompt.assert_called_once()
+
+
+def test_mismatched_fingerprint(tmp_path: Path, session: Session) -> None:
+    with (
+        patch.object(review, "_fingerprint", side_effect=["0" * 64, "1" * 64]),
+        patch.object(review, "_write_copy", side_effect=AssertionError),
+        pytest.raises(ValueError, match="Review mismatch"),
+    ):
+        review_patch(
+            session,
+            database_path(),
+            tmp_path / "project",
+            NAME,
+            b"next",
+            pytest.fail,
+            approve,
+            apply_scratch=True,
         )

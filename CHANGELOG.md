@@ -17,6 +17,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Add `session review --apply-scratch` for one approved edit to a disposable copy and report verification separately from the skipped workspace write (#61).
 - Preview a text replacement and optionally record a one-time simulated decision on the controlling terminal (#59).
 - Copy individually authorized files into disposable scratch storage and check original versions before handoff (#57).
 - Connect the scripted broker to the packaged session daemon and exercise the decision and result sequence from the installed wheel (#53).

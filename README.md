@@ -115,13 +115,25 @@ printf 'return_value = 42\n' | airsign session review SESSION_ID src/normalize.p
 # For a separate fresh session, review and record a decision
 printf 'return_value = 42\n' | airsign session review NEW_SESSION_ID src/normalize.py --expected-revision 1 --decide
 airsign session replay NEW_SESSION_ID
+
+# In another fresh session, approve a one-time edit of the temporary copy
+printf 'return_value = 42\n' | airsign session review COPY_SESSION_ID src/normalize.py --expected-revision 1 --apply-scratch
+airsign session replay COPY_SESSION_ID
 ```
 
 Each review uses a read and an edit proposal. The mandate must grant both exact paths and have two actions available. Use UTF-8 text up to 64 KiB and 2,000 lines per side, without NUL bytes. The diff quotes each line as JSON so missing newlines and control characters are visible. It can expose file contents to your terminal or output logs. Use synthetic files only.
 
-With `--decide`, read the diff on the controlling terminal. Type the displayed `approve` phrase exactly to approve, or `reject` to decline. Any other answer counts as rejection and returns a nonzero exit status. Input piped into the command cannot supply this answer. The fingerprint binds the session decision, path and both content digests. A stale source, expired session, changed revision or intervening action invalidates the decision. An interruption may leave an incomplete proposal. Start a new session to try again.
+With either `--decide` or `--apply-scratch`, read the diff on the controlling terminal. Type the displayed `approve` phrase exactly to approve, or `reject` to decline. Any other answer counts as rejection and returns a nonzero exit status. Input piped into the command cannot supply this answer. The fingerprint binds the session decision, path, mode and both content digests. A stale source, expired session, changed revision or intervening action invalidates the decision. An interruption may leave an incomplete proposal. Start a new session to try again.
 
-This is a simulation. Approval records a choice once and never applies a patch. Replay shows the choice and fingerprint under `review` when a decision was recorded. The edit result stays `skipped` because the original was never written. A receipt cannot authorize a future write.
+Use `--decide` to simulate the choice without editing anything. Use `--apply-scratch` to edit only the disposable copy after approval. These options are mutually exclusive. AirSign checks the scratch file identity and baseline, writes through a checked descriptor, reads back the exact bytes and checks the original metadata again. The copy is discarded on normal exit. No command writes to the workspace or launches an agent.
+
+Replay shows the choice and fingerprint under `review`. The workspace edit result stays `skipped`. For an approved disposable edit, inspect `review.scratch` separately.
+
+- `verified` means the copied bytes matched the reviewed replacement and the original metadata still matched at verification time.
+- `unverified` means a write or verification failed. A partial edit may have occurred in scratch. The command exits with an error.
+- A missing or null field gives no evidence of a scratch edit. An interrupted run can leave a pending proposal.
+
+A receipt cannot authorize a future write. Use a fresh session after an interruption and inspect the trusted state directory for leftover copies after a forced kill.
 
 ## Experiments
 

@@ -199,6 +199,13 @@ def review(
             "--decide", help="Ask for a simulated decision on the controlling terminal."
         ),
     ] = False,
+    apply_scratch: Annotated[
+        bool,
+        typer.Option(
+            "--apply-scratch",
+            help="Ask before editing and verifying only the disposable copy.",
+        ),
+    ] = False,
     root: Root = Path("."),
 ) -> None:
     """Preview a full replacement from standard input in a fresh Linux session."""
@@ -206,6 +213,8 @@ def review(
 
     from .review import LIMIT, review_patch
 
+    if apply_scratch and decide:
+        raise typer.BadParameter("Choose either --decide or --apply-scratch.")
     if not sys.platform.startswith("linux") or sys.stdin.isatty():
         raise typer.BadParameter("Pipe a replacement file on Linux.")
     with local(root) as store:
@@ -219,13 +228,17 @@ def review(
             path,
             sys.stdin.buffer.read(LIMIT + 1),
             typer.echo,
-            _terminal if decide else None,
+            _terminal if decide or apply_scratch else None,
+            apply_scratch=apply_scratch,
         )
     except (ValueError, OSError, sqlite3.Error) as exc:
         raise typer.BadParameter(
-            "Review unavailable. Check scope, session, input and terminal. No edit applied."
+            "Review unavailable. Check scope, session, input and terminal. No workspace edit applied."
         ) from exc
-    if result:
-        typer.echo(f"Simulation {result.choice}. No edit applied.")
+    if result and result.scratch == "verified":
+        typer.echo("Disposable edit verified and discarded. Workspace unchanged.")
+    elif result:
+        label = "Scratch edit" if apply_scratch else "Simulation"
+        typer.echo(f"{label} {result.choice}. No edit applied.")
         if result.choice == "rejected":
             raise typer.Exit(code=1)

@@ -45,6 +45,7 @@ class Proposal(Event):
 
 class Review(Record):
     choice: Literal["approved", "rejected"]
+    scratch: Literal["verified", "unverified"] | None = None
     fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
@@ -115,6 +116,12 @@ def propose(store: Registry, request: Request) -> Proposal:
 
 
 def _check_result(proposal: Proposal, result: Result, review: Review | None) -> None:
+    if (
+        review is not None
+        and review.scratch is not None
+        and review.choice != "approved"
+    ):
+        raise ValueError("A scratch effect requires approval")
     if review is not None and (proposal.operation, proposal.outcome, result) != (
         "edit",
         "review",
