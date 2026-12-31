@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the Phase 0 sandbox trials. For a disposable Debian 13 x86-64 container
-# started as root with --privileged, as .github/workflows/linux-trials.yml does.
+# started as root with nested user namespaces, as .github/workflows/linux-trials.yml does.
 # Source is read from /src. The readiness report is written to /out.
 set -euo pipefail
 
@@ -32,22 +32,6 @@ status=0
 .venv/bin/python -m phase0.readiness || status=$?
 cp .airsign/readiness/Readiness.md .airsign/readiness/Readiness.json /out/
 
-# The report hides raw output. The trials use synthetic data only, so print the
-# output of each failed one to make the log useful.
-if ((status != 0)); then
-  failed=$(.venv/bin/python -c '
-import json
-checks = json.load(open(".airsign/readiness/Readiness.json"))["checks"]
-print(*[k for k, v in checks.items() if v["status"] == "failed"])')
-  for key in $failed; do
-    echo "::group::Output of failed check: $key"
-    case "$key" in
-      unit) .venv/bin/python -m unittest discover || true ;;
-      accept) printf 'APPLY\n' | .venv/bin/python -m phase0.network review || true ;;
-      reject | partial | silent) .venv/bin/python -m phase0.network review </dev/null || true ;;
-      *) .venv/bin/python -m "phase0.$key" || true ;;
-    esac 2>&1 | tail -n 60
-    echo "::endgroup::"
-  done
-fi
+# Preserve the first run's verdict. The redacted report already includes
+# diagnostics, and replaying a review could change its stdin or timing.
 exit "$status"
