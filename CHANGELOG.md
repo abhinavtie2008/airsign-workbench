@@ -6,6 +6,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Independent checks of fixture working files after each scripted tool report (#19).
 - Optional persistent audit history for scripted tool decisions, broker delivery and reported results (#17).
 - Scripted HTTPS trial that checks policy and signed review before releasing a tool request (#15).
 - Workspace registration and versioned session mandates (#1).

@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from . import gate, signed
-from .fixture import fixture
+from .fixture import NEW, SOURCE, fixture
 from .restricted import project
 
 
@@ -128,7 +128,9 @@ class GateTests(unittest.TestCase):
     def test_reported_failure_closes_gate(self):
         self.assertTrue(self.deliver_read())
         self.assertFalse(self.gate.observe(self.result(error=True)))
-        self.assertEqual(self.events()[-1], "tool_reported_error")
+        self.assertEqual(
+            self.events()[-2:], ["tool_reported_error", "effect_unchanged"]
+        )
         self.assertFalse(self.release(self.edit))
 
     def test_broken_write_remains_unknown(self):
@@ -153,6 +155,7 @@ class GateTests(unittest.TestCase):
 
     def test_signed_history_is_linked_and_redacted(self):
         self.review("approve")
+        (self.case.work / SOURCE).write_text(NEW)
         self.assertTrue(self.gate.observe(self.result("tool_1")))
         rows = self.gate.audit.history()
         self.assertEqual(
@@ -160,7 +163,7 @@ class GateTests(unittest.TestCase):
             [
                 decision["action_id"]
                 for decision in self.case.timeline()
-                for _ in range(3)
+                for _ in range(4)
             ],
         )
         self.assertEqual(
@@ -168,7 +171,16 @@ class GateTests(unittest.TestCase):
         )
         self.assertEqual(
             self.events(),
-            ["gate_authorized", "gate_delivered", "tool_reported_success"] * 2,
+            [
+                "gate_authorized",
+                "gate_delivered",
+                "tool_reported_success",
+                "effect_unchanged",
+                "gate_authorized",
+                "gate_delivered",
+                "tool_reported_success",
+                "effect_edit_matched",
+            ],
         )
         for value in (
             "PRIVATE_SAMPLE",
@@ -180,3 +192,58 @@ class GateTests(unittest.TestCase):
         self.assertFalse(
             gate.Roster(self.case.work, self.gate.audit.directory).history()
         )
+
+    def test_success_without_edit_stops_workflow(self):
+        self.review("approve")
+        self.assertFalse(self.gate.observe(self.result("tool_1")))
+        self.assertEqual(
+            self.events()[-2:], ["tool_reported_success", "effect_mismatch"]
+        )
+        self.assertFalse(
+            self.release(gate.expected_frame(2, "gated", self.case.original))
+        )
+
+    def test_failed_edit_with_partial_write(self):
+        self.review("approve")
+        target = self.case.work / SOURCE
+        target.write_text("PRIVATE_PARTIAL")
+        self.assertFalse(self.gate.observe(self.result("tool_1", error=True)))
+        self.assertEqual(self.events()[-2:], ["tool_reported_error", "effect_mismatch"])
+        self.assertEqual(target.read_text(), "PRIVATE_PARTIAL")
+        self.assertNotIn("PRIVATE_PARTIAL", json.dumps(self.gate.audit.history()))
+
+    def test_original_drift_after_read(self):
+        self.assertTrue(self.deliver_read())
+        (self.case.original / SOURCE).write_text(NEW)
+        self.assertFalse(self.gate.observe(self.result()))
+        self.assertEqual(self.events()[-1], "effect_mismatch")
+        self.assertFalse(self.release(self.edit))
+
+    def test_extra_file_alongside_expected_edit(self):
+        self.review("approve")
+        (self.case.work / SOURCE).write_text(NEW)
+        (self.case.work / "extra").touch()
+        self.assertFalse(self.gate.observe(self.result("tool_1")))
+        self.assertEqual(self.events()[-1], "effect_mismatch")
+
+    def test_symlink_is_not_followed(self):
+        self.assertTrue(self.deliver_read())
+        target = self.case.work / SOURCE
+        target.unlink()
+        target.symlink_to(self.case.original / SOURCE)
+        self.assertFalse(self.gate.observe(self.result()))
+        self.assertEqual(self.events()[-1], "effect_unavailable")
+
+    def test_observation_storage_failure_stops_release(self):
+        self.assertTrue(self.deliver_read())
+        record = self.gate.record
+
+        def fail(event):
+            if event.startswith("effect_"):
+                raise OSError
+            record(event)
+
+        with patch.object(self.gate, "record", side_effect=fail):
+            self.assertFalse(self.gate.observe(self.result()))
+        self.assertEqual(self.events()[-1], "tool_reported_success")
+        self.assertFalse(self.release(self.edit))

@@ -162,6 +162,16 @@ class Roster:
             None: {"gate_blocked", "gate_authorized"},
             "gate_authorized": {"gate_delivered", "gate_delivery_unknown"},
             "gate_delivered": {"tool_reported_success", "tool_reported_error"},
+            "tool_reported_success": {
+                "effect_edit_matched" if operation == "edit" else "effect_unchanged",
+                "effect_mismatch",
+                "effect_unavailable",
+            },
+            "tool_reported_error": {
+                "effect_unchanged",
+                "effect_mismatch",
+                "effect_unavailable",
+            },
         }
         with self._transaction() as db:
             prior = db.execute(

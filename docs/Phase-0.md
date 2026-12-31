@@ -188,6 +188,18 @@ Without `--record`, the gate uses temporary storage. With it, events persist und
 | `gate_authorized` | Release was authorized. Delivery is unconfirmed. |
 | `gate_delivery_unknown` | The broker encountered a write error. Some bytes may have reached the client. |
 | `gate_delivered` | The broker finished writing the response. No matching tool result has been recorded. |
-| `tool_reported_success` or `tool_reported_error` | The client returned one matching tool result with that status. |
+| `tool_reported_success` or `tool_reported_error` | The client returned one matching tool result. A filesystem check has yet to be recorded. |
+| `effect_unchanged` | A read or a reported error left both fixture trees matching their expected baseline at inspection. |
+| `effect_edit_matched` | The scratch copy matched the exact expected patch and the original working files matched the baseline. |
+| `effect_mismatch` | At least one working tree differed from the expected state. The gate stopped. |
+| `effect_unavailable` | Inspection could not reliably read the files. The gate stopped. |
 
 If authorization cannot be recorded, the broker withholds the response. If storage fails later, the last recorded event may be incomplete. Missing or mismatched results leave execution unconfirmed. A reported success does not prove a file changed. The trial checks the scratch copy and original separately. No response body, result text, signature or target path is copied into the event log.
+
+### Compare reports with filesystem evidence
+
+After each matching tool report the controller compares the expected directory entries and exact file bytes in both disposable working trees. A successful edit must produce the approved scratch change alone. If an edit reports failure, even a partial write counts as a mismatch. The gate withholds further responses after an error, mismatch, unavailable observation or audit failure. It never repairs or retries a change.
+
+The inspector reads files directly without running project code. It rejects links and checks that the original Git directory is present, but does not inspect Git internals or compare permissions. These observations describe the files at inspection time. They cannot prove who made a change, detect a write that was reverted before inspection or establish that a read occurred. The separate end-of-trial fixture tests still run after the CLI exits.
+
+Run the gate with `--record` and inspect history as above. Four successful trial scenarios produce 19 events in total, including three unchanged observations and one matched edit. Existing history is retained without retroactive observations.

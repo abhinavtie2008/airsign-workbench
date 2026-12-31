@@ -17,7 +17,7 @@ from uuid import uuid4
 from airsign.receipts import replay
 from airsign.registry import registry
 
-from . import https, signed
+from . import effects, https, signed
 from .fixture import PROTECTED, SOURCE, fixture, verify
 from .integration import Scenario
 from .provider import claude_events
@@ -77,6 +77,10 @@ class Gate:
                 return False
             failed = results[0].get("is_error", False)
             self.record("tool_reported_error" if failed else "tool_reported_success")
+            observation = effects.observe(self.case, self.operation, failed)
+            self.record(observation)
+            if observation in {"effect_mismatch", "effect_unavailable"}:
+                return False
         except (
             ValueError,
             TypeError,
@@ -258,11 +262,11 @@ def trial(mode, audit=None):
         rows = [
             row["event"] for row in gate.audit.history() if row["request_id"] in ids
         ]
-        expected_events = [
-            "gate_authorized",
-            "gate_delivered",
-            "tool_reported_success",
-        ] * steps
+        expected_events = []
+        for effect in ("effect_unchanged", "effect_edit_matched")[:steps]:
+            expected_events.extend(
+                ["gate_authorized", "gate_delivered", "tool_reported_success", effect]
+            )
         if not approved:
             expected_events.append("gate_blocked")
         if rows != expected_events:
