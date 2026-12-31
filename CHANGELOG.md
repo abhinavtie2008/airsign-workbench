@@ -6,6 +6,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Inspect recorded gate sessions from a fresh process after broker exit (#37).
 - Read-only reconciliation of scripted decisions and audit events after service loss (#35).
 - Session-bound local process for scripted gate decisions and correlated audit events (#33).
 - Filter recent actions for blocked requests, errors and uncertain outcomes (#31).

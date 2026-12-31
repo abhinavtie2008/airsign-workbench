@@ -2,8 +2,11 @@
 
 import io
 import json
+import os
 import socket
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +16,7 @@ from unittest.mock import patch
 
 from . import gate, handoff, signed
 from .fixture import NEW, SOURCE, fixture
+from .reconcile import recorded_sessions
 from .restricted import project
 
 
@@ -481,3 +485,92 @@ class GateTests(unittest.TestCase):
             database.unlink()
         self.assertEqual(self.gate.recovery, {"status": "unavailable"})
         self.assertFalse(database.exists())
+
+    def recorded_gate(self):
+        state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        audit = gate.Roster(Path.cwd(), state / "airsign-review-fixture")
+        self.gate = gate.Gate(self.case, self.gate.channel, audit=audit)
+        return state
+
+    def inspect_recording(self, state, *args):
+        return subprocess.run(
+            [sys.executable, "-m", "phase0.signed", "handoffs", *args],
+            env={**os.environ, "XDG_STATE_HOME": str(state)},
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+
+    def test_new_process_recovers_delivery_without_registry(self):
+        state = self.recorded_gate()
+        with self.gate.connected():
+            self.assertTrue(self.deliver_read())
+        (self.case.state / "airsign/registry.sqlite3").unlink()
+        before = self.gate.audit.path.read_bytes()
+        first = self.inspect_recording(state)
+        self.assertEqual(first.returncode, 0)
+        report = json.loads(first.stdout)
+        self.assertEqual(report["session_id"], self.case.sid)
+        self.assertEqual(report["status"], "incomplete")
+        self.assertEqual(report["actions"][0]["outcome"], "delivered_unconfirmed")
+        self.assertEqual(
+            self.inspect_recording(state, "--session", self.case.sid).stdout,
+            first.stdout,
+        )
+        self.assertEqual(self.gate.audit.path.read_bytes(), before)
+        for value in (
+            str(self.case.original),
+            SOURCE,
+            "PRIVATE_SAMPLE",
+            "SSH SIGNATURE",
+        ):
+            self.assertNotIn(value.encode(), before)
+        self.assertEqual(
+            self.inspect_recording(state, "--session", str(gate.uuid4())).returncode, 1
+        )
+
+    def test_recorded_decision_survives_lost_reply(self):
+        self.recorded_gate()
+        with self.gate.connected(), self.lose_reply():
+            self.assertFalse(self.release(self.read))
+        self.assertEqual(self.events(), [])
+        (report,) = recorded_sessions(self.gate.audit)
+        self.assertEqual(report["actions"][0]["outcome"], "decision_only")
+        self.assertEqual(
+            recorded_sessions(gate.Roster(self.case.work, self.gate.audit.directory)),
+            [],
+        )
+
+    def test_recorded_edit_and_conflicting_digest(self):
+        self.recorded_gate()
+        with self.gate.connected():
+            self.review("approve")
+            (self.case.work / SOURCE).write_text(NEW)
+            self.assertTrue(self.gate.observe(self.result("tool_1")))
+        (report,) = recorded_sessions(self.gate.audit)
+        self.assertEqual(report["status"], "verified_edit")
+        self.assertEqual(len(report["actions"]), 2)
+        with sqlite3.connect(self.gate.audit.path) as db:
+            db.execute("UPDATE gate_decisions SET digest=? WHERE step=2", ("b" * 64,))
+        db.close()
+        self.assertEqual(
+            recorded_sessions(self.gate.audit),
+            [{"session_id": self.case.sid, "status": "conflict"}],
+        )
+
+    def test_failed_recording_prevents_release(self):
+        self.recorded_gate()
+        self.gate.audit.path.touch(mode=0o644)
+        self.gate.audit.path.chmod(0o644)
+        with self.gate.connected():
+            self.assertFalse(self.release(self.read))
+        self.assertEqual(self.gate.step, 0)
+        self.assertEqual(self.gate.audit.path.stat().st_size, 0)
+
+    def test_unrecorded_trial_has_no_saved_decisions(self):
+        with self.gate.connected():
+            self.assertTrue(self.deliver_read())
+        self.assertEqual(recorded_sessions(self.gate.audit), [])
+        state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.assertEqual(self.inspect_recording(state).returncode, 1)
+        self.assertEqual(list(state.iterdir()), [])

@@ -30,7 +30,7 @@ def receive(channel):
     return packet
 
 
-def serve(channel, session, database, root, audit, reviewer, plan):
+def serve(channel, session, database, root, audit, reviewer, plan, recorded):
     """Only the trusted broker has the peer socket. Never accept paths over it."""
     with channel:
         try:
@@ -48,7 +48,9 @@ def serve(channel, session, database, root, audit, reviewer, plan):
                     if len(prior) != step:
                         return
                     decision = propose(store, request)
-                # The transaction has committed before the broker sees the decision.
+                # Both writes must commit before a recorded decision can be released.
+                if recorded:
+                    audit.save_decision(decision, digest)
                 channel.sendall(decision.model_dump_json().encode())
                 reported_success = False
                 while True:
@@ -131,7 +133,7 @@ class Client:
 
 
 @contextmanager
-def service(case, audit, plan):
+def service(case, audit, plan, *, recorded=False):
     local, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
     with local, peer:
         local.settimeout(8)
@@ -145,6 +147,7 @@ def service(case, audit, plan):
                 audit,
                 case.roster.lookup("demo"),
                 plan,
+                recorded,
             ),
         )
         process.start()

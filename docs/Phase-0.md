@@ -162,7 +162,7 @@ The broker buffers a full scripted response before sending any bytes to Claude. 
 
 Each trial starts a separate service process with the session, reviewer enrollment and fixed sequence of operations, paths and response digests. A private Linux socket pair connects it to the trusted broker. There is no listening port. The service uses the same registry and policy evaluator as the CLI. It commits each proposal before replying and acknowledges each audit event after storage. The broker retains responsibility for checking signatures, holding locks during delivery, interpreting tool reports and inspecting files.
 
-A decision in the temporary session registry and its matching events in review history share an action ID. For example, a denied read produces a denial receipt and a blocked event with no tool report. These stores commit separately. Service loss can leave an incomplete record. The broker stops on a failed exchange and never retries a delivery. Loss after authorization cannot recall bytes already released. Use `--record` to retain the review events. The session registry remains disposable.
+A decision in the temporary session registry and its matching events in review history share an action ID. For example, a denied read produces a denial receipt and a blocked event with no tool report. These stores commit separately. Service loss can leave an incomplete record. The broker stops on a failed exchange and never retries a delivery. Loss after authorization cannot recall bytes already released. Use `--record` to retain redacted decisions and review events. The session registry remains disposable.
 
 The service trusts the broker's observations. It cannot authenticate arbitrary clients, accept arbitrary paths or resume an interrupted session. The experiment does not enable live agent execution or protected mode in the installed package.
 
@@ -326,4 +326,22 @@ If the broker detects an interrupted exchange or abnormal service exit, it write
 | `tool_error`, `effect_mismatch`, `effect_unavailable` | A reported error or a failed file check needs inspection. |
 | `stale_session`, `conflict`, `unavailable` | The session changed, records disagree or the evidence could not be read. |
 
-This is a snapshot of recorded observations. It does not inspect files again. The broker must survive long enough to reconcile the two stores. An operating system or broker crash can lose the temporary session. With `--record`, committed audit rows remain available through `phase0.signed history`.
+This is a snapshot of recorded observations. It does not inspect files again. The automatic report requires the broker to survive long enough to reconcile the two stores. An operating system or broker crash can lose the temporary session. With `--record`, committed audit rows remain available through `phase0.signed history`.
+
+### Inspect a recorded session after restart
+
+For trials run with `phase0.gate --record`, return to the same workspace under the same account and state directory. Run the first command to list sessions, then replace the example UUID with a returned `session_id` to inspect one.
+
+```sh
+uv run --locked --offline python -m phase0.signed handoffs
+uv run --locked --offline python -m phase0.signed handoffs --session 11111111-1111-4111-8111-111111111111
+```
+
+Each JSON line gives the session ID, status and, when consistent, the ordered actions with their IDs, operations, decisions and outcomes. The command reads a single snapshot of the local review database. It never starts an agent, grants approval, retries a write or checks the current files. Exit code 0 means a report was found. Code 1 means no matching session and code 2 indicates an input or storage error.
+
+- `incomplete` leaves at least one step unresolved. For example, a broker stopped at the approval prompt can leave a verified read followed by a `decision_only` edit. Do not infer approval or delivery.
+- `blocked` indicates a recorded refusal. Use the action ID with `history --action ID --summary` for its reason.
+- `verified_edit` indicates a recorded file check matched the expected scratch edit. The temporary copy may already be gone.
+- `needs_review` indicates a tool error, mismatch or unavailable file check. `conflict` indicates inconsistent evidence.
+
+Recording stores the simulation receipt and response digest in the private workspace review database before returning the decision to the broker. The receipt includes IDs, revision, timestamp, policy labels and usage counters. It excludes fixture paths, file contents, signatures and raw tool messages. The database continues to use the current workspace path for scoping. If saving fails, the service withholds the response. A crash before the first saved decision can leave no session report. Older event-only records remain accessible through `history`. This snapshot cannot validate a current mandate or restore a session.

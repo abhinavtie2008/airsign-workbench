@@ -1,8 +1,10 @@
 """Read committed evidence after the fixture service exits. Never dispatch work."""
 
 import os
+import re
 import sqlite3
 from contextlib import closing
+from uuid import UUID
 
 from airsign.contracts import Workspace
 from airsign.receipts import Proposal, replay
@@ -88,3 +90,84 @@ def reconcile(case, audit, plan):
             return {"status": "recorded", "actions": actions}
     except (ValueError, OSError, sqlite3.Error, TypeError):
         return {"status": "unavailable"}
+
+
+def recorded_sessions(audit, session_id=None):
+    """Rebuild recorded outcomes from a single read-only workspace snapshot."""
+    try:
+        audit._check_directory()
+        audit._check_database()
+    except FileNotFoundError:
+        return []
+    with closing(
+        sqlite3.connect(audit.path.as_uri() + "?mode=ro", uri=True, timeout=3)
+    ) as db:
+        db.execute("BEGIN")
+        if not db.execute("PRAGMA table_info(gate_decisions)").fetchone():
+            return []
+        workspace = str(audit.root)
+        selected = str(session_id) if session_id else None
+        ids = db.execute(
+            """SELECT session FROM gate_decisions
+            WHERE workspace=? AND (? IS NULL OR session=?)
+            GROUP BY session ORDER BY MAX(rowid) DESC""",
+            (workspace, selected, selected),
+        ).fetchall()
+        reports = []
+        for (sid,) in ids:
+            try:
+                if str(UUID(sid)) != sid:
+                    raise ValueError
+            except (ValueError, TypeError, AttributeError):
+                raise ValueError("Invalid recorded session identifier") from None
+            try:
+                report = _recorded_session(db, audit, sid)
+            except (TypeError, ValueError):
+                report = {"status": "conflict"}
+            reports.append({"session_id": sid, **report})
+        return reports
+
+
+def _recorded_session(db, audit, sid):
+    rows = db.execute(
+        """SELECT step,action_id,digest,receipt FROM gate_decisions
+        WHERE workspace=? AND session=? ORDER BY step LIMIT 3""",
+        (str(audit.root), sid),
+    ).fetchall()
+    if len(rows) not in (1, 2):
+        return {"status": "conflict"}
+    actions: list[dict[str, str]] = []
+    first = Proposal.model_validate_json(rows[0][3])
+    for index, (step, rid, digest, raw) in enumerate(rows):
+        decision = Proposal.model_validate_json(raw)
+        if (
+            step != index + 1
+            or decision.sequence != step
+            or str(decision.binding.session_id) != sid
+            or decision.binding != first.binding
+            or decision.agent_instance_id != first.agent_instance_id
+            or str(decision.action_id) != rid
+            or decision.operation != ("read", "edit")[index]
+            or not re.fullmatch("[0-9a-f]{64}", digest)
+            or (actions and actions[-1]["outcome"] != "effect_unchanged")
+        ):
+            return {"status": "conflict"}
+        result = outcome(decision, audit._history_rows(db, rid), digest)
+        if result == "conflict":
+            return {"status": "conflict"}
+        actions.append(
+            {
+                "action_id": rid,
+                "operation": decision.operation,
+                "decision": decision.outcome,
+                "outcome": result,
+            }
+        )
+    status = {
+        "blocked": "blocked",
+        "effect_edit_matched": "verified_edit",
+        "effect_mismatch": "needs_review",
+        "effect_unavailable": "needs_review",
+        "tool_error": "needs_review",
+    }.get(actions[-1]["outcome"], "incomplete")
+    return {"status": status, "actions": actions}

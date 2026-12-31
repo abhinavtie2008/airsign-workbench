@@ -12,9 +12,11 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from uuid import UUID
 
 from . import combined, https, recovery
 from .fixture import MANDATE, SOURCE, verify
+from .reconcile import recorded_sessions
 from .restricted import inspect, promote
 from .review import TIMEOUT, read_decision
 from .reviewers import EnrollmentChanged, Roster
@@ -308,6 +310,10 @@ def main():
         action="store_true",
         help="Explain one recorded action in plain language (requires --action)",
     )
+    handoffs = commands.add_parser(
+        "handoffs", help="Inspect recorded gate sessions without resuming them"
+    )
+    handoffs.add_argument("--session", type=UUID, help="Only show this session UUID")
     commands.add_parser("recover")
     for action in ("enroll", "revoke", "review"):
         command = commands.add_parser(action)
@@ -327,7 +333,22 @@ def main():
         lookup = args.command == "history" and (
             args.action is not None or args.recent is not None
         )
-        roster = Roster(Path.cwd(), state / "airsign-review-fixture", create=not lookup)
+        roster = Roster(
+            Path.cwd(),
+            state / "airsign-review-fixture",
+            create=not lookup and args.command != "handoffs",
+        )
+        if args.command == "handoffs":
+            reports = recorded_sessions(roster, args.session)
+            if not reports:
+                print(
+                    "No recorded handoffs in this workspace for this selection.",
+                    file=sys.stderr,
+                )
+                return 1
+            for report in reports:
+                print(json.dumps(report, sort_keys=True))
+            return 0
         if args.command == "recover":
             for result in roster.recover():
                 print(json.dumps(result, sort_keys=True))

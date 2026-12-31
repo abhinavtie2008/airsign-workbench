@@ -66,6 +66,7 @@ class Gate:
         self.plan = (
             [("read", PROTECTED)] if protected else [("read", SOURCE), ("edit", SOURCE)]
         )
+        self.recorded = audit is not None
         self.audit = audit or Roster(case.original, case.state / "gate-history")
         self.pending = None
         self.step = 0
@@ -84,7 +85,9 @@ class Gate:
             for step, (operation, path) in enumerate(self.plan)
         ]
         try:
-            with handoff.service(self.case, self.audit, plan) as client:
+            with handoff.service(
+                self.case, self.audit, plan, recorded=self.recorded
+            ) as client:
                 self.service = client
                 # Keep the closed client attached on exit. Never fall back to the CLI.
                 yield client
@@ -442,7 +445,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--record",
         action="store_true",
-        help="Keep redacted events in signed review history",
+        help="Keep redacted decisions and events in signed review history",
     )
     parser.add_argument(
         "--review",

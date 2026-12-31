@@ -238,6 +238,25 @@ class Roster:
                 ),
             )
 
+    def save_decision(self, decision, digest):
+        """Persist only a validated simulation receipt and the scripted frame digest."""
+        with self._transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS gate_decisions(
+                workspace TEXT NOT NULL, session TEXT NOT NULL, step INTEGER NOT NULL,
+                action_id TEXT NOT NULL, digest TEXT NOT NULL, receipt TEXT NOT NULL,
+                PRIMARY KEY(workspace, session, step), UNIQUE(workspace, action_id))""")
+            db.execute(
+                "INSERT INTO gate_decisions VALUES(?,?,?,?,?,?)",
+                (
+                    str(self.root),
+                    str(decision.binding.session_id),
+                    decision.sequence,
+                    str(decision.action_id),
+                    digest,
+                    decision.model_dump_json(),
+                ),
+            )
+
     def history(self, request_id=None):
         if request_id is None:
             with self._transaction() as db:
