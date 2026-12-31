@@ -23,7 +23,7 @@ PROFILES = {
     "https": ("HTTPS and broker credentials", 4),
     "signed": ("One-use signed review", 6),
     "integration": ("CLI and signed edit", 1),
-    "gate": ("Pre-execution gate", 5),
+    "gate": ("Pre-execution gate", 6),
 }
 REVIEWS = {
     "accept": ("Review with APPLY", "APPLY\n", "approved"),

@@ -12,6 +12,8 @@ from airsign.registry import Registry
 
 
 def outcome(decision, rows, digest):
+    if decision.operation == "unsupported" and decision.outcome != "deny":
+        return "conflict"
     if not rows:
         return "decision_only"
     if any(
@@ -138,6 +140,11 @@ def _recorded_session(db, audit, sid):
         return {"status": "conflict"}
     actions: list[dict[str, str]] = []
     first = Proposal.model_validate_json(rows[0][3])
+    operations = (
+        ("unsupported",) if first.operation == "unsupported" else ("read", "edit")
+    )
+    if len(rows) > len(operations):
+        return {"status": "conflict"}
     for index, (step, rid, digest, raw) in enumerate(rows):
         decision = Proposal.model_validate_json(raw)
         if (
@@ -147,7 +154,7 @@ def _recorded_session(db, audit, sid):
             or decision.binding != first.binding
             or decision.agent_instance_id != first.agent_instance_id
             or str(decision.action_id) != rid
-            or decision.operation != ("read", "edit")[index]
+            or decision.operation != operations[index]
             or not re.fullmatch("[0-9a-f]{64}", digest)
             or (actions and actions[-1]["outcome"] != "effect_unchanged")
         ):
