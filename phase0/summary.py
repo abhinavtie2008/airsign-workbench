@@ -61,7 +61,12 @@ INCOMPLETE = {
 
 def describe(rows):
     """Render a nonempty single-action lookup without echoing stored free text."""
-    lines = [ACTIONS.get(rows[0]["action"], "Unknown fixture action")]
+    title = ACTIONS.get(rows[0]["action"], "Unknown fixture action")
+    return "\n".join([title, *_evidence(rows)])
+
+
+def _evidence(rows):
+    lines = []
     for row in rows:
         event = row["event"]
         if event == "gate_blocked":
@@ -78,4 +83,13 @@ def describe(rows):
         lines.append("Incomplete history. " + INCOMPLETE[last])
     if last.startswith("observed_"):
         lines.append("Recovery cannot establish who changed the file.")
-    return "\n".join(lines)
+    return lines
+
+
+def recent_entry(row):
+    """Show the latest evidence and keep prior tool failures visible."""
+    title = ACTIONS.get(row["action"], "Unknown fixture action")
+    evidence = " ".join(_evidence([row]))
+    if row["tool_error"] and row["event"].startswith("effect_"):
+        evidence = EVENTS["tool_reported_error"] + " " + evidence
+    return f"{row['recorded_at']}  {row['request_id']}\n  {title} — {evidence}"

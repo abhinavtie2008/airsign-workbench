@@ -170,3 +170,87 @@ class ActionHistoryTests(unittest.TestCase):
         )
         self.assertIn("reported an error", out)
         self.assertIn("could not verify", out)
+
+    def test_recent_is_ordered_by_latest_event_and_read_only(self):
+        self.seed()
+        before = self.roster.path.read_bytes()
+        status, out, err = self.run_history("--recent", "1")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(out.count(self.action), 1)
+        self.assertIn("No tool result", out)
+        self.assertNotIn("time limit", out)
+        out = self.run_history("--recent")[1]
+        self.assertEqual(out.count(self.action), 1)
+        self.assertLess(out.index(self.action), out.index("time limit"))
+        self.assertEqual(self.roster.path.read_bytes(), before)
+
+    def test_recent_limits_and_empty_workspace(self):
+        for args in (
+            ("0",),
+            ("51",),
+            ("-1",),
+            ("bad",),
+            ("--action", self.action),
+            ("--summary",),
+        ):
+            self.assertEqual(self.run_history("--recent", *args)[:2], (2, ""))
+        self.assertIn("No recorded actions", self.run_history("--recent")[1])
+        self.assertFalse(self.state.exists())
+        self.seed()
+        for _ in range(10):
+            self.roster.gate_event(
+                uuid4(), "a" * 64, "read", "gate_blocked", block_reason="timeout"
+            )
+        self.assertEqual(self.run_history("--recent")[1].count("time limit"), 10)
+        self.assertEqual(self.run_history("--recent", "50")[1].count("time limit"), 11)
+
+    def test_recent_excludes_other_workspaces_and_enrollments(self):
+        self.seed()
+        other = self.workspace.parent / "other"
+        other.mkdir()
+        foreign = Roster(other, self.roster.directory)
+        foreign.gate_event(
+            uuid4(), "a" * 64, "edit", "gate_blocked", block_reason="rejected"
+        )
+        with sqlite3.connect(self.roster.path) as db:
+            db.execute(
+                "INSERT INTO review_history(workspace,recorded_at,event,reviewer,fingerprint,enrollment) VALUES(?,?,?,?,?,?)",
+                (str(self.workspace), "unused", "enrolled", "private", "", ""),
+            )
+        db.close()
+        out = self.run_history("--recent", "1")[1]
+        self.assertIn(self.action, out)
+        self.assertNotIn("rejection", out)
+
+    def test_recent_preserves_tool_failure_and_signed_request(self):
+        self.seed()
+        self.roster.gate_event(self.action, "a" * 64, "edit", "tool_reported_error")
+        self.roster.gate_event(self.action, "a" * 64, "edit", "effect_unchanged")
+        out = self.run_history("--recent", "1")[1]
+        self.assertIn("reported an error", out)
+        self.assertIn("files unchanged", out)
+        key = signed.disposable_key(self.state, "demo")
+        self.roster.enroll("demo", key.with_suffix(".pub").read_text())
+        self.roster.request(self.roster.lookup("demo"), "a" * 48, b"PRIVATE_SAMPLE")
+        out = self.run_history("--recent", "1")[1]
+        self.assertIn("a" * 48, out)
+        self.assertIn("No review decision", out)
+        self.assertNotIn("PRIVATE_SAMPLE", out)
+
+    def test_recent_legacy_and_malformed_records(self):
+        self.seed()
+        with sqlite3.connect(self.roster.path) as db:
+            db.execute("ALTER TABLE review_history DROP COLUMN block_reason")
+        db.close()
+        before = self.roster.path.read_bytes()
+        self.assertIn("reason is unknown", self.run_history("--recent")[1])
+        self.assertEqual(self.roster.path.read_bytes(), before)
+        with sqlite3.connect(self.roster.path) as db:
+            db.execute(
+                "UPDATE review_history SET request_id=? WHERE request_id=?",
+                ("PRIVATE_SAMPLE", self.action),
+            )
+        db.close()
+        status, out, err = self.run_history("--recent")
+        self.assertEqual((status, out), (2, ""))
+        self.assertNotIn("PRIVATE_SAMPLE", err)

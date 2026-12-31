@@ -13,6 +13,11 @@ from datetime import UTC, datetime
 
 from . import recovery
 
+REQUEST_ID = re.compile(
+    r"[0-9a-f]{48}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
+    re.ASCII | re.IGNORECASE,
+)
+
 
 def identity(public):
     fields = public.split()
@@ -237,22 +242,66 @@ class Roster:
         if request_id is None:
             with self._transaction() as db:
                 return self._history_rows(db)
-        if not re.fullmatch(
-            r"[0-9a-f]{48}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
-            request_id,
-            re.ASCII | re.IGNORECASE,
-        ):
+        if not REQUEST_ID.fullmatch(request_id):
             raise ValueError("Expected a full action UUID or signed request ID")
+        return self._read_history(request_id=request_id.lower())
+
+    def recent(self, limit):
+        if not 1 <= limit <= 50:
+            raise ValueError("Expected a recent action count from 1 to 50")
+        return self._read_history(limit=limit)
+
+    def _read_history(self, *, request_id=None, limit=None):
         try:
             self._check_directory()
             self._check_database()
         except FileNotFoundError:
             return []
-        # Reading a single action must never initialize or migrate reviewer state.
+        # Browsing actions must never initialize or migrate reviewer state.
         with closing(
             sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=3)
         ) as db:
-            return self._history_rows(db, request_id.lower())
+            if limit is not None:
+                return self._recent_rows(db, limit)
+            return self._history_rows(db, request_id)
+
+    def _recent_rows(self, db, limit):
+        columns = {row[1] for row in db.execute("PRAGMA table_info(review_history)")}
+        if not columns:
+            return []
+        # Limit distinct actions before fetching details. Retain a tool error
+        # even when a subsequent file observation is the newest event.
+        query = """
+            WITH latest AS (
+                SELECT MAX(sequence) AS seq, MAX(event='tool_reported_error') AS tool_error
+                FROM review_history
+                WHERE workspace=? AND request_id IS NOT NULL
+                GROUP BY request_id ORDER BY seq DESC LIMIT ?
+            )
+            SELECT h.request_id,h.recorded_at,h.action,h.event,latest.tool_error,"""
+        query += (
+            "h.block_reason" if "block_reason" in columns else "NULL AS block_reason"
+        )
+        query += """
+            FROM latest JOIN review_history h ON h.sequence=latest.seq
+            ORDER BY latest.seq DESC"""
+        db.row_factory = sqlite3.Row
+        rows = [dict(row) for row in db.execute(query, (str(self.root), limit))]
+        for row in rows:
+            if not isinstance(row["request_id"], str) or not REQUEST_ID.fullmatch(
+                row["request_id"]
+            ):
+                raise ValueError("Invalid recorded action ID")
+            try:
+                stamp = datetime.fromisoformat(row["recorded_at"])
+                if stamp.tzinfo is None:
+                    raise ValueError
+                row["recorded_at"] = stamp.astimezone(UTC).strftime(
+                    "%Y-%m-%d %H:%M:%S UTC"
+                )
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("Invalid recorded timestamp") from None
+        return rows
 
     def _history_rows(self, db, request_id=None):
         columns = {row[1] for row in db.execute("PRAGMA table_info(review_history)")}

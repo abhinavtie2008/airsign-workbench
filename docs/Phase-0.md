@@ -275,3 +275,16 @@ File check found a mismatch with the expected state.
 ```
 
 The summary describes existing evidence. It performs no new checks, edits or recovery. A missing tool report or file check leaves the outcome uncertain. A recovery observation describes the content found later and cannot identify who wrote it. Exit status 0 means the lookup found events, even if the action was blocked. Omit `--summary` for the original JSON rows.
+
+### Browse recent activity
+
+Run these commands in the workspace where the trial was recorded. The first lists up to ten actions. The second limits the list to three.
+
+```sh
+uv run --locked --offline python -m phase0.signed history --recent
+uv run --locked --offline python -m phase0.signed history --recent 3
+```
+
+Each entry shows the UTC time of the latest event, the full action ID, the operation and the latest evidence. Actions appear once, newest event sequence first. A tool error remains visible alongside a later file check. Reviewer enrollment changes are excluded. Copy an ID into `history --action ID --summary` to see the full sequence.
+
+The optional count accepts 1 through 50. An empty workspace prints a short message and exits successfully without creating state. The list reads existing local records only. Use plain `history` for JSON output.

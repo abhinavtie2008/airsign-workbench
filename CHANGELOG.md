@@ -6,6 +6,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Recent fixture actions with full IDs, UTC times and the latest recorded evidence (#29).
 - Plain-language summaries of recorded fixture actions, including incomplete outcomes (#27).
 - Read-only lookup of a recorded fixture timeline by action or signed request ID (#25).
 - Redacted reasons for withheld scripted actions in review history (#23).

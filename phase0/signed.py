@@ -18,7 +18,7 @@ from .fixture import MANDATE, SOURCE, verify
 from .restricted import inspect, promote
 from .review import TIMEOUT, read_decision
 from .reviewers import EnrollmentChanged, Roster
-from .summary import describe
+from .summary import describe, recent_entry
 
 NAMESPACE = "airsign-fixture-approval-v1"
 LIMIT = 4096
@@ -284,7 +284,16 @@ def main():
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("list")
     history = commands.add_parser("history", allow_abbrev=False)
-    history.add_argument(
+    selection = history.add_mutually_exclusive_group()
+    selection.add_argument(
+        "--recent",
+        nargs="?",
+        type=int,
+        const=10,
+        metavar="N",
+        help="List recent actions (default 10, range 1 to 50)",
+    )
+    selection.add_argument(
         "--action",
         metavar="ID",
         help="Show only this full action UUID or signed request ID",
@@ -308,13 +317,22 @@ def main():
         return 0
     try:
         state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-        lookup = args.command == "history" and args.action is not None
+        lookup = args.command == "history" and (
+            args.action is not None or args.recent is not None
+        )
         roster = Roster(Path.cwd(), state / "airsign-review-fixture", create=not lookup)
         if args.command == "recover":
             for result in roster.recover():
                 print(json.dumps(result, sort_keys=True))
             return 0
         if args.command == "history":
+            if args.recent is not None:
+                rows = roster.recent(args.recent)
+                if not rows:
+                    print("No recorded actions in this workspace.")
+                for row in rows:
+                    print(recent_entry(row))
+                return 0
             events = roster.history(args.action)
             if lookup and not events:
                 print(
