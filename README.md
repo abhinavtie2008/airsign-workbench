@@ -78,11 +78,19 @@ Replay prints one JSON event per line in session sequence order across revisions
 
 ## Local adapter check
 
-On Linux, run `uv run --locked --offline python scripts/check_adapter.py` after setup. This starts a private decision process for a new simulation session, records a decision before a fixed sample read and checks for its matching result after the process exits. The temporary workspace is deleted. The same check runs against the installed wheel in `bash scripts/check-wheel.sh`.
+On Linux, run `uv run --locked --offline python scripts/check_adapter.py` after setup. This starts a private decision process for a fresh simulation session, copies one allowed sample into a temporary directory and changes the copy. The check verifies that an excluded sibling was absent, the original kept its bytes and the read result survived daemon shutdown. Both temporary trees are removed. The same check runs against the installed wheel in `bash scripts/check-wheel.sh`.
 
 The packaged `airsign.daemon` module accepts an ordered plan from a trusted local broker. The broker sends a digest for each expected request over an inherited socket. The daemon commits the policy proposal before replying. The broker must hold `delivery_guard` during delivery and verify any review signature independently. A journal supplied by the broker records observations before acknowledgment. The guard holds the registry write lock, so journal callbacks during delivery must use separate storage. Only a successful read with an unchanged file check can advance to another step.
 
 A failed exchange stops the adapter. A missing acknowledgment can mean that a write committed before the connection broke. Inspect history instead of retrying. The daemon has no listening port, provider credentials or agent launcher. The scripted broker and its separate evidence store remain experimental.
+
+### Single-file scratch copy
+
+The trusted controller can use `airsign.scratch.project_file` with a fresh session, an external registry database, the canonical workspace root and one exact relative name. This Linux experiment uses disposable files only. A read grant is required even for a file listed for edit review. The daemon records a decision before the controller opens the source. Denied reads are skipped. An unreadable or unstable source produces a failed read. A lost acknowledgment can leave incomplete evidence, so do not retry a used session.
+
+The controller opens each path component without following links. It accepts one regular file of at most 1 MiB with a single hard link, checks its identity and bytes during copying and yields the copy only after the result is recorded. The private directory is created beside the registry and removed on context exit. The original content digest stays in memory for future comparisons. The read receipt describes the copy operation only. Later scratch changes are never approved or written back.
+
+Use a trusted state directory and a stable local filesystem with procfs. The controller does not isolate arbitrary processes, prevent concurrent edits after the check, police mount points or clean up after a forced process kill. No Git metadata is copied and no agent is launched.
 
 ## Experiments
 

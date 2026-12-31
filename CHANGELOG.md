@@ -17,6 +17,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Project one session-authorized file into disposable scratch storage and verify the original in the wheel check (#57).
 - Connect the scripted broker to the packaged session daemon and exercise the decision and result sequence from the installed wheel (#53).
 - Withhold both tools when a scripted response pairs a permitted read with an unsupported command in either order (#45).
 - Withhold an unsupported scripted Bash request before delivery and verify its redacted history on restart (#43).
