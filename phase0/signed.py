@@ -64,6 +64,8 @@ class Pending:
         self._run = secrets.token_hex(24)
         self._lock = threading.Lock()
         self._used = False
+        # Set to the recorded result once an edit has been attempted.
+        self.outcome = None
         self._message = self._snapshot()
         self._review = roster.request(self._grant, self._run, self._message)
         self._deadline = time.monotonic() + TIMEOUT
@@ -106,20 +108,29 @@ class Pending:
             if refusal not in {"rejected", "timeout", "disconnected", "unavailable"}:
                 raise ValueError("Invalid refusal")
             return self._refuse(refusal)
+        if time.monotonic() >= self._deadline:
+            return self._refuse("expired")
         try:
-            if time.monotonic() >= self._deadline:
-                return self._refuse("expired")
-            if not valid_signature(self._grant.public, self._message, signature):
-                return self._refuse("invalid_signature")
-            if self._snapshot() != self._message:
-                return self._refuse("changed")
-        except ValueError:
-            return self._refuse("changed")
-        except (OSError, subprocess.SubprocessError):
+            # Wait out a running recovery first, so the checks run after it.
+            with recovery.controller_lock(
+                self._roster.directory, deadline=self._deadline
+            ):
+                reason = self._check(signature)
+                return self._refuse(reason) if reason else self._execute()
+        except recovery.ControllerBusy:
             return self._refuse("unavailable")
 
-        with recovery.controller_lock(self._roster.directory):
-            return self._execute()
+    def _check(self, signature):
+        try:
+            if not valid_signature(self._grant.public, self._message, signature):
+                return "invalid_signature"
+            if self._snapshot() != self._message:
+                return "changed"
+        except ValueError:
+            return "changed"
+        except (OSError, subprocess.SubprocessError):
+            return "unavailable"
+        return None
 
     def _execute(self):
         # Commit the decision before the edit so a crash leaves an open outcome.
@@ -128,7 +139,7 @@ class Pending:
                 if time.monotonic() >= self._deadline:
                     self._roster.transition(db, self._review, "expired")
                     return False
-                recovery.prepare(db, self._review, self._original)
+                evidence = recovery.prepare(db, self._review, self._original)
                 self._roster.transition(db, self._review, "approved")
         except EnrollmentChanged:
             return self._refuse("enrollment_changed")
@@ -146,9 +157,14 @@ class Pending:
                     applied = promote(self._original, self._work, approved=True)
                 except (OSError, ValueError, subprocess.SubprocessError):
                     applied = False
-                self._roster.transition(
-                    db, self._review, "applied" if applied else "failed"
-                )
+                event = "applied"
+                if not applied:
+                    # The failure can follow the write, so report what is on disk.
+                    event = recovery.observe(evidence)
+                    if event == "observed_before":
+                        event = "failed"
+                self._roster.transition(db, self._review, event)
+                self.outcome = event
                 return applied
         except (OSError, ValueError, sqlite3.Error) as exc:
             if attempted:
@@ -271,6 +287,9 @@ def manual(roster, name):
             approved = pending.apply(
                 proof, refusal=None if decision == "approved" else decision
             )
+            if (pending.outcome or "").startswith("observed_"):
+                print("Not verified", pending.outcome, pending.reviewer)
+                return 1
             verify(original, fixed=approved)
             print("Applied" if approved else "Rejected", pending.reviewer)
             return 0 if approved else 1
