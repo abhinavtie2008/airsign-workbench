@@ -17,7 +17,7 @@ The review demo displays a proposed edit after the CLI stops. Type `APPLY` exact
 
 ## Reproduce the evidence
 
-Run `python3 -m phase0.readiness` to generate Markdown and JSON reports in `.airsign/readiness/`. The runner includes the native and hook-only baselines, restricted file tools, worker containment, combined CLI, local provider and scripted review checks. The review checks use the real CLI with a scripted local provider and failed hooks. They compare a complete approval line, closed input, a disconnect after the five letters of `APPLY`, and a silent pipe held open for the full minute. Each run verifies the temporary original after the decision. The silent check adds at least a minute to the assessment. Compare individual runs with the trial traces in this directory. A successful assessment covers offline development only.
+After `uv sync --locked`, run `uv run --locked --offline python -m phase0.readiness` to generate Markdown and JSON reports in `.airsign/readiness/`. The runner includes the native and hook-only baselines, restricted file tools, worker containment, combined CLI, local provider and scripted review checks. The review checks use the real CLI with a scripted local provider and failed hooks. They compare a complete approval line, closed input, a disconnect after the five letters of `APPLY`, and a silent pipe held open for the full minute. Each run verifies the temporary original after the decision. The silent check adds at least a minute to the assessment. Compare individual runs with the trial traces in this directory. A successful assessment covers offline development only.
 
 The combined filesystem profile shares host networking. The separate network experiment uses a supervisor and local HTTP fixture. It does not establish production HTTPS policies, provider identity or containment of arbitrary code. The Codex diagnostic may be blocked on hosts where the sandbox cannot initialize its network namespace.
 
@@ -129,3 +129,23 @@ The approval transaction saves the temporary fixture path, filesystem identities
 Recovery requires an exclusive Linux directory lock across the local review store. A busy controller prevents recovery. If the history write fails, rerun recovery once storage is available. The observation and metadata removal roll back together.
 
 Run `python3 -m unittest phase0.test_recovery` to exercise abrupt process exits before a write, after a partial write and after a verified edit but before its result commits.
+
+### Check the CLI and signed workflow together
+
+Install the locked project environment with `uv sync --locked`. The offline integration tests require Git and OpenSSH. They create temporary workspaces, state directories and reviewer keys.
+
+```bash
+uv run --locked --offline python -m unittest phase0.test_integration
+```
+
+With the Linux sandbox and HTTPS experiment prerequisites above, run the additional Claude Code trial.
+
+```bash
+uv run --locked --offline python -m phase0.integration
+```
+
+The agent first edits a disposable projection using scripted HTTPS responses. After the CLI exits, the harness creates a local AirSign session for the original fixture and simulates a protected read, a permitted read and the proposed edit. Only a review decision for the fixed fixture edit can advance to signing. The signed message includes the exact CLI decision, target, before and after text. The controller holds the local session transaction through the final review check and promotion. This single-action trial requires the decision to remain the latest event for the current session revision.
+
+The simulation timeline stays unchanged when the controller applies a signed change. Look in the signed review history for evidence of application or recovery. The tests check that a skipped proposal, a revised session and a signature bound to a different action cannot authorize the edit. They also interrupt result storage and check that recovery observes the final bytes once without changing the simulation timeline.
+
+The integration harness uses disposable keys and automatically signs synthetic proposals. It does not intercept live provider requests, authorize general files, or enable protected mode. The installed wheel excludes the harness.
