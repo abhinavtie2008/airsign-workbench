@@ -22,6 +22,7 @@ PROFILES = {
     "network": ("Local provider broker", 7),
     "https": ("HTTPS and broker credentials", 4),
     "signed": ("One-use signed review", 6),
+    "integration": ("CLI and signed edit", 1),
 }
 REVIEWS = {
     "accept": ("Review with APPLY", "APPLY\n", "approved"),
@@ -111,24 +112,42 @@ def prerequisites(key, env):
         missing.append("Git")
     if (
         key
-        in {"claude", "restricted", "combined", "network", "https", "signed", *REVIEWS}
+        in {
+            "claude",
+            "restricted",
+            "combined",
+            "network",
+            "https",
+            "signed",
+            "integration",
+            *REVIEWS,
+        }
         and env["claude"] != "2.1.358"
     ):
         missing.append("Claude Code 2.1.358")
-    if key == "signed" and not shutil.which("ssh-keygen"):
+    if key in {"signed", "integration"} and not shutil.which("ssh-keygen"):
         missing.append("OpenSSH ssh-keygen")
-    if key in {"https", "signed"} and not shutil.which("openssl"):
+    if key in {"https", "signed", "integration"} and not shutil.which("openssl"):
         missing.append("OpenSSL CLI")
     if key == "codex" and env["codex"] in ("missing", "unknown"):
         missing.append("Codex CLI")
-    if key in {"containment", "combined", "network", "https", "signed", *REVIEWS}:
+    if key in {
+        "containment",
+        "combined",
+        "network",
+        "https",
+        "signed",
+        "integration",
+        *REVIEWS,
+    }:
         if env["architecture"] != "x86_64":
             missing.append("x86-64")
         for tool in ("bubblewrap", "worker"):
             if env[tool] in ("missing", "unknown"):
                 missing.append(tool)
         if (
-            key in ("containment", "network", "https", "signed", *REVIEWS)
+            key
+            in ("containment", "network", "https", "signed", "integration", *REVIEWS)
             and not Path("/lib/x86_64-linux-gnu/libseccomp.so.2").is_file()
         ):
             missing.append("libseccomp")
@@ -161,7 +180,11 @@ def trace(key, output):
         )
     if limitations or key == "claude":
         return check(title, "failed", "Unrecognized baseline classification")
-    return check(title, "pass", f"{count} outcomes matched docs/{key}-trial.txt")
+    return check(
+        title,
+        "pass",
+        f"{count} outcome{'s' if count != 1 else ''} matched docs/{key}-trial.txt",
+    )
 
 
 def assess(key, env):
@@ -290,7 +313,7 @@ def markdown(data):
         "",
         "## Reproduce",
         "",
-        "From the repository root run `python3 -m phase0.readiness`. See docs/Phase-0.md for setup and limits. Scripted review runs repeat the network scenarios and are listed separately.",
+        "From the repository root run `uv run --locked python -m phase0.readiness`. See docs/Phase-0.md for setup and limits. Scripted review runs repeat the network scenarios and are listed separately.",
         "",
     ]
     return "\n".join(lines)
