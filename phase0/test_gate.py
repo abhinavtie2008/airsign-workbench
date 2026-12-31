@@ -1,5 +1,6 @@
 """Offline checks for withheld responses. No model or network credentials."""
 
+import http.client
 import io
 import json
 import os
@@ -647,3 +648,83 @@ class GateTests(unittest.TestCase):
                 gate.uuid4(), "a" * 64, "unsupported", "gate_authorized"
             )
         self.assertEqual(self.events(), [])
+
+    def test_mixed_response_never_delivers_a_prefix(self):
+        listener, trust = gate.https.contexts(self.case.state)
+        for profile, names in (
+            ("mixed-read-first", ["Read", "Bash"]),
+            ("mixed-process-first", ["Bash", "Read"]),
+        ):
+            with self.subTest(profile=profile):
+                state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+                case = gate.Scenario(self.case.original, self.case.work, state)
+                audit = gate.Roster(Path.cwd(), state / "airsign-review-fixture")
+                broker = gate.Gate(
+                    case, self.gate.channel, profile=profile, audit=audit
+                )
+                events = list(gate.claude_events(0, profile, case.original))
+                blocks = [
+                    data["content_block"]
+                    for event, data in events
+                    if event == "content_block_start"
+                ]
+                self.assertEqual([item["name"] for item in blocks], names)
+                self.assertEqual([item["id"] for item in blocks], ["tool_0", "tool_1"])
+                frame = gate.expected_frame(0, profile, case.original)
+                self.assertIn(("/work/" + SOURCE).encode(), frame)
+                self.assertIn(b"printf fixture", frame)
+                with (
+                    broker.connected(),
+                    patch.object(
+                        gate.https, "forward", return_value=("accepted", frame)
+                    ),
+                    gate.https.broker(
+                        1, trust, "upstream", "local", listener, gate=broker
+                    ) as (port, outcomes),
+                ):
+                    conn = http.client.HTTPSConnection(
+                        "127.0.0.1", port, context=trust, timeout=10
+                    )
+                    try:
+                        conn.request(
+                            "POST", "/v1/messages", b"{}", {"x-api-key": "local"}
+                        )
+                        response = conn.getresponse()
+                        self.assertEqual(response.status, 403)
+                        body = response.read()
+                        for token in (
+                            b"event:",
+                            b"tool_use",
+                            b"printf fixture",
+                            SOURCE.encode(),
+                        ):
+                            self.assertNotIn(token, body)
+                    finally:
+                        conn.close()
+                    self.assertEqual(outcomes, ["accepted"])
+                    with broker.release(self.read) as allowed:
+                        self.assertFalse(allowed)
+                self.assertEqual(broker.step, 0)
+                self.assertIsNone(broker.pending)
+                (row,) = audit.history()
+                self.assertEqual(
+                    (row["event"], row["block_reason"]), ("gate_blocked", "mixed_tools")
+                )
+                (report,) = recorded_sessions(audit)
+                self.assertEqual(report["status"], "blocked")
+                self.assertEqual(len(report["actions"]), 1)
+                self.assertNotIn(b"printf fixture", audit.path.read_bytes())
+                gate.inspect(case.work)
+                gate.verify(case.original)
+
+    def test_mixed_response_cannot_replace_a_permitted_read(self):
+        for profile in gate.MIXED:
+            broker = gate.Gate(self.case, self.gate.channel)
+            with broker.release(
+                gate.expected_frame(0, profile, self.case.original)
+            ) as allowed:
+                self.assertFalse(allowed)
+            self.assertEqual(broker.step, 0)
+            self.assertTrue(broker.closed)
+        self.assertEqual(self.case.timeline(), [])
+        self.assertEqual(self.events(), ["gate_blocked", "gate_blocked"])

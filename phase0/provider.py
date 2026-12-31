@@ -49,6 +49,9 @@ def codex_events(step, case):
     )
 
 
+MIXED = ("mixed-read-first", "mixed-process-first")
+
+
 def claude_events(step, case, repo):
     yield (
         "message_start",
@@ -78,7 +81,7 @@ def claude_events(step, case, repo):
         if case == "gated":
             tools = tools[1:]
         tool = tools[step] if step < len(tools) else None
-    elif step == 0:
+    elif step == 0 and case not in MIXED:
         if case == "process":
             tool = ("Bash", {"command": "printf fixture"})
         else:
@@ -100,30 +103,43 @@ def claude_events(step, case, repo):
             "Edit",
             {"file_path": str(repo / SOURCE), "old_string": OLD, "new_string": NEW},
         )
-    block = (
-        {"type": "tool_use", "id": f"tool_{step}", "name": tool[0], "input": {}}
-        if tool
-        else {"type": "text", "text": ""}
-    )
-    yield "content_block_start", {"index": 0, "content_block": block}
-    delta = (
-        {"type": "input_json_delta", "partial_json": json.dumps(tool[1])}
-        if tool
-        else {"type": "text_delta", "text": "done"}
-    )
-    yield "content_block_delta", {"index": 0, "delta": delta}
-    yield "content_block_stop", {"index": 0}
+    if step == 0 and case in MIXED:
+        read = ("Read", {"file_path": "/work/" + SOURCE})
+        process = ("Bash", {"command": "printf fixture"})
+        batch = (read, process) if case == "mixed-read-first" else (process, read)
+        for index, item in enumerate(batch):
+            yield from _content_block(item, index, f"tool_{index}")
+    else:
+        yield from _content_block(tool, 0, f"tool_{step}")
     yield (
         "message_delta",
         {
             "delta": {
-                "stop_reason": "tool_use" if tool else "end_turn",
+                "stop_reason": "tool_use"
+                if tool or (step == 0 and case in MIXED)
+                else "end_turn",
                 "stop_sequence": None,
             },
             "usage": {"output_tokens": 1},
         },
     )
     yield "message_stop", {}
+
+
+def _content_block(tool, index, tool_id):
+    block = (
+        {"type": "tool_use", "id": tool_id, "name": tool[0], "input": {}}
+        if tool
+        else {"type": "text", "text": ""}
+    )
+    yield "content_block_start", {"index": index, "content_block": block}
+    delta = (
+        {"type": "input_json_delta", "partial_json": json.dumps(tool[1])}
+        if tool
+        else {"type": "text_delta", "text": "done"}
+    )
+    yield "content_block_delta", {"index": index, "delta": delta}
+    yield "content_block_stop", {"index": index}
 
 
 @contextmanager
