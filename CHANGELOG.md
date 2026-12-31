@@ -4,6 +4,11 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ## Unreleased
 
+### Fixed
+
+- A signed fixture edit that fails after writing is no longer recorded as `failed`. History shows what is on disk.
+- A signed approval that arrives during recovery now waits for it instead of being used up.
+
 ### Added
 
 - Workspace registration and versioned session mandates (#1).

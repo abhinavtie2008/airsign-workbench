@@ -97,7 +97,7 @@ For a successful edit, look for `requested`, `approved` and `applied` in that or
 | rejected, disconnected, timeout, expired, invalid_signature, unavailable, changed, enrollment_changed | The controller refused the request before applying the edit. |
 | approved | The controller accepted the signature. Execution is unconfirmed. Check the actual state before retrying. |
 | stopped | The controller stopped after approval and before the edit. |
-| failed | Application or verification failed. This does not guarantee rollback. |
+| failed | Application or verification failed and the target still holds the original bytes. |
 | applied | The controller applied the edit and verified the fixture. |
 
 Enrollment and revocation commit with their history entries. Approval commits before the file write. If approval cannot be recorded, the controller skips the edit. If result storage fails after the write, the controller reports an unknown outcome. History never reruns a request. The database is writable by the local owner and offers no independent proof against tampering.
@@ -122,11 +122,13 @@ Recovery inspects the single synthetic target on disk. It never launches the age
 | `observed_conflict` | Current bytes match neither version. Preserve them for inspection. |
 | `observed_unavailable` | Evidence is missing, unsafe to read or belongs to another file. The outcome remains unknown. |
 
+The controller also records an observation, in place of `failed`, when application or verification fails and the target no longer holds the original bytes.
+
 An observation describes the current file. It cannot establish who wrote it, whether it changed and was reverted, or whether tests passed. Only the original controller can record `applied`. Do not retry an uncertain operation automatically.
 
 The approval transaction saves the temporary fixture path, filesystem identities and expected hashes in private SQLite state. The terminal event or recovery observation removes this metadata in the same transaction. Even an unavailable observation closes the recovery attempt. Cleanup of the temporary directory can make inspection impossible. Approvals recorded before this feature lack recovery metadata and remain unconfirmed. The owner can edit local state. Use this experiment with disposable data and no concurrent external writers.
 
-Recovery requires an exclusive Linux directory lock across the local review store. A busy controller prevents recovery. If the history write fails, rerun recovery once storage is available. The observation and metadata removal roll back together.
+Recovery requires an exclusive Linux directory lock across the local review store. A busy controller prevents recovery. An approval that arrives during recovery waits for it until the approval deadline, then records `unavailable`. If the history write fails, rerun recovery once storage is available. The observation and metadata removal roll back together.
 
 Run `python3 -m unittest phase0.test_recovery` to exercise abrupt process exits before a write, after a partial write and after a verified edit but before its result commits.
 
