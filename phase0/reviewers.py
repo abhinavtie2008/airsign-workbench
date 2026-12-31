@@ -246,12 +246,12 @@ class Roster:
             raise ValueError("Expected a full action UUID or signed request ID")
         return self._read_history(request_id=request_id.lower())
 
-    def recent(self, limit):
+    def recent(self, limit, *, attention=False):
         if not 1 <= limit <= 50:
             raise ValueError("Expected a recent action count from 1 to 50")
-        return self._read_history(limit=limit)
+        return self._read_history(limit=limit, attention=attention)
 
-    def _read_history(self, *, request_id=None, limit=None):
+    def _read_history(self, *, request_id=None, limit=None, attention=False):
         try:
             self._check_directory()
             self._check_database()
@@ -262,21 +262,21 @@ class Roster:
             sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=3)
         ) as db:
             if limit is not None:
-                return self._recent_rows(db, limit)
+                return self._recent_rows(db, limit, attention)
             return self._history_rows(db, request_id)
 
-    def _recent_rows(self, db, limit):
+    def _recent_rows(self, db, limit, attention):
         columns = {row[1] for row in db.execute("PRAGMA table_info(review_history)")}
         if not columns:
             return []
-        # Limit distinct actions before fetching details. Retain a tool error
-        # even when a subsequent file observation is the newest event.
+        # Filter complete action groups before limiting. A later file check
+        # must not hide a tool error or push an older refusal off the list.
         query = """
             WITH latest AS (
                 SELECT MAX(sequence) AS seq, MAX(event='tool_reported_error') AS tool_error
                 FROM review_history
                 WHERE workspace=? AND request_id IS NOT NULL
-                GROUP BY request_id ORDER BY seq DESC LIMIT ?
+                GROUP BY request_id
             )
             SELECT h.request_id,h.recorded_at,h.action,h.event,latest.tool_error,"""
         query += (
@@ -284,9 +284,13 @@ class Roster:
         )
         query += """
             FROM latest JOIN review_history h ON h.sequence=latest.seq
-            ORDER BY latest.seq DESC"""
+            WHERE ? = 0 OR latest.tool_error OR
+                  h.event NOT IN ('effect_edit_matched', 'effect_unchanged', 'applied')
+            ORDER BY latest.seq DESC LIMIT ?"""
         db.row_factory = sqlite3.Row
-        rows = [dict(row) for row in db.execute(query, (str(self.root), limit))]
+        rows = [
+            dict(row) for row in db.execute(query, (str(self.root), attention, limit))
+        ]
         for row in rows:
             if not isinstance(row["request_id"], str) or not REQUEST_ID.fullmatch(
                 row["request_id"]

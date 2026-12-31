@@ -254,3 +254,70 @@ class ActionHistoryTests(unittest.TestCase):
         status, out, err = self.run_history("--recent")
         self.assertEqual((status, out), (2, ""))
         self.assertNotIn("PRIVATE_SAMPLE", err)
+
+    def test_attention_filters_before_limit(self):
+        self.seed()
+        blocked = self.roster.recent(2)[1]["request_id"]
+        self.roster.gate_event(self.action, "a" * 64, "edit", "tool_reported_success")
+        self.roster.gate_event(self.action, "a" * 64, "edit", "effect_edit_matched")
+        before = self.roster.path.read_bytes()
+        status, out, err = self.run_history("--recent", "1", "--attention")
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn(blocked, out)
+        self.assertNotIn(self.action, out)
+        self.assertIn(self.action, self.run_history("--recent", "1")[1])
+        self.assertEqual(self.roster.path.read_bytes(), before)
+
+    def test_attention_distinguishes_errors_from_verified_reads(self):
+        roster = Roster(self.workspace, self.roster.directory)
+        for report, effect, expected in (
+            ("tool_reported_error", "effect_unchanged", True),
+            ("tool_reported_success", "effect_unchanged", False),
+            ("tool_reported_success", "effect_mismatch", True),
+            ("tool_reported_success", "effect_unavailable", True),
+            ("tool_reported_success", None, True),
+            ("gate_delivery_unknown", None, True),
+            (None, None, True),
+        ):
+            rid = str(uuid4())
+            events = ["gate_authorized"]
+            if report != "gate_delivery_unknown":
+                events.append("gate_delivered")
+            for event in [*events, report, effect]:
+                if event:
+                    roster.gate_event(rid, "b" * 64, "read", event)
+            out = self.run_history("--recent", "--attention")[1]
+            self.assertEqual(rid in out, expected, (report, effect))
+        self.assertIn("tool reported an error", out)
+
+    def test_attention_signed_outcomes_and_workspace(self):
+        roster = Roster(self.workspace, self.roster.directory)
+        key = signed.disposable_key(self.state, "demo")
+        roster.enroll("demo", key.with_suffix(".pub").read_text())
+        for i, outcome in enumerate(
+            ("applied", "failed", "observed_after", "stopped", None)
+        ):
+            rid = f"{i:048x}"
+            review = roster.request(roster.lookup("demo"), rid, b"fixture")
+            roster.record(review, "approved")
+            if outcome:
+                roster.record(review, outcome)
+            out = self.run_history("--recent", "--attention")[1]
+            self.assertEqual(rid in out, outcome != "applied")
+        other = self.workspace.parent / "other"
+        other.mkdir()
+        with patch.object(Path, "cwd", return_value=other):
+            status, out, err = self.run_history("--recent", "--attention")
+            self.assertEqual((status, err), (0, ""))
+            self.assertIn("No recorded actions", out)
+            self.assertNotIn(rid, out)
+
+    def test_attention_requires_recent(self):
+        for args in (
+            (),
+            ("--action", self.action),
+            ("--recent", "0"),
+            ("--recent", "51"),
+        ):
+            self.assertEqual(self.run_history("--attention", *args)[:2], (2, ""))
+        self.assertFalse(self.state.exists())

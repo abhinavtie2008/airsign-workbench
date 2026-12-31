@@ -299,6 +299,11 @@ def main():
         help="Show only this full action UUID or signed request ID",
     )
     history.add_argument(
+        "--attention",
+        action="store_true",
+        help="Only show blocked, failed or uncertain actions (requires --recent)",
+    )
+    history.add_argument(
         "--summary",
         action="store_true",
         help="Explain one recorded action in plain language (requires --action)",
@@ -312,6 +317,8 @@ def main():
     args = parser.parse_args()
     if args.command == "history" and args.summary and args.action is None:
         history.error("--summary requires --action ID")
+    if args.command == "history" and args.attention and args.recent is None:
+        history.error("--attention requires --recent")
     if args.command is None:
         trial()
         return 0
@@ -327,9 +334,13 @@ def main():
             return 0
         if args.command == "history":
             if args.recent is not None:
-                rows = roster.recent(args.recent)
+                rows = roster.recent(args.recent, attention=args.attention)
                 if not rows:
-                    print("No recorded actions in this workspace.")
+                    print(
+                        "No recorded actions need attention in this workspace."
+                        if args.attention
+                        else "No recorded actions in this workspace."
+                    )
                 for row in rows:
                     print(recent_entry(row))
                 return 0

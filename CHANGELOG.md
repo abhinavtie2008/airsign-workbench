@@ -6,6 +6,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Filter recent actions for blocked requests, errors and uncertain outcomes (#31).
 - Recent fixture actions with full IDs, UTC times and the latest recorded evidence (#29).
 - Plain-language summaries of recorded fixture actions, including incomplete outcomes (#27).
 - Read-only lookup of a recorded fixture timeline by action or signed request ID (#25).

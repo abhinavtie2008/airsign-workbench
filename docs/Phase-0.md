@@ -288,3 +288,15 @@ uv run --locked --offline python -m phase0.signed history --recent 3
 Each entry shows the UTC time of the latest event, the full action ID, the operation and the latest evidence. Actions appear once, newest event sequence first. A tool error remains visible alongside a later file check. Reviewer enrollment changes are excluded. Copy an ID into `history --action ID --summary` to see the full sequence.
 
 The optional count accepts 1 through 50. An empty workspace prints a short message and exits successfully without creating state. The list reads existing local records only. Use plain `history` for JSON output.
+
+### Find actions that need attention
+
+```sh
+uv run --locked --offline python -m phase0.signed history --recent 5 --attention
+```
+
+This shows up to five matching actions in the current workspace, most recently updated first. Filtering happens before the limit, so later successful actions cannot hide an older refusal. Omit the number to see up to ten matches.
+
+The list includes blocks, refusals, tool errors, file mismatches, missing results and recovery observations. It omits verified scratch edits, checks showing unchanged files and verified signed applications unless a tool reported an error. A recovery observation alone cannot establish who made a change. An intentional policy denial can appear here even when the gate worked as intended.
+
+Use `history --action ID --summary` to inspect a match. This view neither retries actions nor grants approvals. An empty result applies only to recorded activity.
