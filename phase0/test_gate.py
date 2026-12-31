@@ -171,7 +171,7 @@ class GateTests(unittest.TestCase):
         self.review("approve")
 
     def events(self):
-        reopened = gate.Roster(self.case.original, self.gate.audit.directory)
+        reopened = gate.Roster(self.gate.audit.root, self.gate.audit.directory)
         return [row["event"] for row in reopened.history()]
 
     def deliver_read(self):
@@ -591,3 +591,59 @@ class GateTests(unittest.TestCase):
         )
         gate.inspect(case.work)
         gate.verify(case.original)
+
+    def test_process_frame_blocked_and_recoverable_without_command_text(self):
+        state = self.recorded_gate()
+        audit = self.gate.audit
+        self.gate = gate.Gate(
+            self.case, self.gate.channel, profile="process", audit=audit
+        )
+        frame = gate.expected_frame(0, "process", self.case.original)
+        self.assertIn(b'"Bash"', frame)
+        self.assertIn(b"printf fixture", frame)
+        self.peer.close()
+        with self.gate.connected():
+            self.assertFalse(self.release(frame))
+            self.assertFalse(self.release(frame))
+        self.assertEqual(self.gate.step, 0)
+        self.assertEqual(self.events(), ["gate_blocked"])
+        self.assert_block("policy_denied")
+        (decision,) = self.case.timeline()
+        self.assertEqual(
+            (decision["operation"], decision["outcome"], decision["rule_id"]),
+            ("unsupported", "deny", "operation.unsupported"),
+        )
+        report = json.loads(self.inspect_recording(state).stdout)
+        self.assertEqual(report["status"], "blocked")
+        self.assertEqual(
+            report["actions"],
+            [
+                dict(
+                    action_id=decision["action_id"],
+                    operation="unsupported",
+                    decision="deny",
+                    outcome="blocked",
+                )
+            ],
+        )
+        self.assertNotIn(b"printf fixture", audit.path.read_bytes())
+        self.assertNotIn("printf fixture", json.dumps(decision))
+        gate.inspect(self.case.work)
+        gate.verify(self.case.original)
+
+    def test_unrecognized_process_frame_is_never_released(self):
+        self.gate = gate.Gate(self.case, self.gate.channel, profile="process")
+        frame = gate.expected_frame(0, "process", self.case.original)
+        with self.gate.connected():
+            self.assertFalse(
+                self.release(frame.replace(b"printf fixture", b"printf changed"))
+            )
+        self.assert_block("unexpected_response")
+        self.assertEqual(self.case.timeline(), [])
+
+    def test_unsupported_authorization_cannot_be_recorded(self):
+        with self.assertRaises(ValueError):
+            self.gate.audit.gate_event(
+                gate.uuid4(), "a" * 64, "unsupported", "gate_authorized"
+            )
+        self.assertEqual(self.events(), [])

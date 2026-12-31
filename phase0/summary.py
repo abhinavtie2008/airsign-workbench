@@ -3,6 +3,7 @@
 ACTIONS = {
     "fixture.gate.read": "Read a file in the scratch copy",
     "fixture.gate.edit": "Edit a file in the scratch copy",
+    "fixture.gate.unsupported": "Unsupported process request",
     "fixture.gate.unknown": "Unrecognized fixture action",
     "fixture.normalize_whitespace.v1": "Apply the signed whitespace fix to the fixture",
 }

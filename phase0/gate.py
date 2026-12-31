@@ -51,7 +51,7 @@ class Gate:
         case,
         channel,
         *,
-        protected=False,
+        profile="gated",
         timeout=4,
         audit=None,
         interactive=False,
@@ -62,10 +62,13 @@ class Gate:
         self.channel = channel
         self.interactive = interactive
         self.timeout = TIMEOUT + 3 if interactive else timeout
-        self.profile = "combined" if protected else "gated"
-        self.plan = (
-            [("read", PROTECTED)] if protected else [("read", SOURCE), ("edit", SOURCE)]
-        )
+        self.profile = profile
+        # Only the fixture digest crosses the socket. Never submit a command as a path.
+        self.plan = {
+            "gated": [("read", SOURCE), ("edit", SOURCE)],
+            "combined": [("read", PROTECTED)],
+            "process": [("unsupported", "")],
+        }[profile]
         self.recorded = audit is not None
         self.audit = audit or Roster(case.original, case.state / "gate-history")
         self.pending = None
@@ -223,6 +226,13 @@ class Gate:
         ):
             return "check_failed"
         self.request_id = decision.action_id
+        if operation == "unsupported":
+            if (
+                decision.outcome != "deny"
+                or decision.rule_id != "operation.unsupported"
+            ):
+                return "check_failed"
+            return "policy_denied"
         if decision.outcome == "deny" or path != SOURCE:
             return "policy_denied"
         self.channel.settimeout(self.timeout)
@@ -372,23 +382,24 @@ def trial(mode, audit=None):
         case = Scenario(original, work, Path(tmp), read_only=mode == "deny-edit")
         local, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
         with local, peer, ThreadPoolExecutor(max_workers=1) as pool:
+            profile = {"deny": "combined", "deny-process": "process"}.get(mode, "gated")
             gate = Gate(
                 case,
                 local,
-                protected=mode == "deny",
+                profile=profile,
                 audit=audit,
                 interactive=mode == "manual",
             )
             with gate.connected():
-                if mode != "deny":
+                if profile == "gated":
                     future = pool.submit(reviewer, case, peer, mode)
                 result, calls = https.exercise(
                     original, work, True, "accepted", gate=gate
                 )
-            if mode != "deny":
+            if profile == "gated":
                 mode = future.result()
         approved = mode == "approve"
-        steps = 2 if approved else 0 if mode == "deny" else 1
+        steps = 2 if approved else 0 if profile != "gated" else 1
         if (
             gate.step != steps
             or not gate.closed
@@ -407,8 +418,14 @@ def trial(mode, audit=None):
             expected_outcomes.append("blocked")
         if outcomes != expected_outcomes:
             raise RuntimeError("Unexpected reconciled outcomes")
-        expected = ["deny"] if mode == "deny" else ["allow", "review"]
+        expected = ["deny"] if profile != "gated" else ["allow", "review"]
         timeline = case.timeline()
+        if mode == "deny-process" and (
+            len(timeline) != 1
+            or timeline[0]["operation"] != "unsupported"
+            or timeline[0]["rule_id"] != "operation.unsupported"
+        ):
+            raise RuntimeError("Expected a denial for an unsupported process request")
         if mode == "deny-edit":
             expected = ["allow", "deny"]
             if (
@@ -443,6 +460,7 @@ def trial(mode, audit=None):
             expected_reason = {
                 "deny": "policy_denied",
                 "deny-edit": "policy_denied",
+                "deny-process": "policy_denied",
                 "reject": "rejected",
                 "disconnect": "disconnected",
             }.get(mode, mode)
@@ -475,5 +493,12 @@ if __name__ == "__main__":
     if args.review:
         trial("manual", history)
     else:
-        for outcome in ("deny", "deny-edit", "reject", "disconnect", "approve"):
+        for outcome in (
+            "deny",
+            "deny-edit",
+            "deny-process",
+            "reject",
+            "disconnect",
+            "approve",
+        ):
             trial(outcome, history)

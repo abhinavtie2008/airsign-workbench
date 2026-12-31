@@ -6,6 +6,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Withhold an unsupported scripted Bash request before delivery and verify its redacted history on restart (#43).
 - Require the five scripted gate scenarios in readiness, including policy denial of an unattended edit (#41).
 - Inspect recorded gate sessions from a fresh process after broker exit (#37).
 - Read-only reconciliation of scripted decisions and audit events after service loss (#35).

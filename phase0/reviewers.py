@@ -190,9 +190,14 @@ class Roster:
                 raise ValueError("Invalid block reason")
         elif block_reason is not None:
             raise ValueError("Unexpected block reason")
-        if operation not in {"read", "edit", "unknown"} or not re.fullmatch(
-            "[0-9a-f]{64}", digest
-        ):
+        if operation == "unsupported" and event != "gate_blocked":
+            raise ValueError("Unsupported tools cannot be released")
+        if operation not in {
+            "read",
+            "edit",
+            "unknown",
+            "unsupported",
+        } or not re.fullmatch("[0-9a-f]{64}", digest):
             raise ValueError("Invalid gate evidence")
         allowed = {
             None: {"gate_blocked", "gate_authorized"},
