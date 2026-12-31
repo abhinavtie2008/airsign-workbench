@@ -58,7 +58,7 @@ The rules live in [main.json](.github/rulesets/main.json). Editing that file doe
 
 CI installs tools and dependencies from the network, and runs the weekly audit even without a new commit. The tests use local loopback sockets for fake endpoints. They do not contact a model provider or require credentials. Offline mode is a dependency setting, not an OS network sandbox.
 
-The [Linux trials](.github/workflows/linux-trials.yml) workflow runs the Phase 0 sandbox trials in a Debian 13 container, using a scripted local provider and no credentials. It runs when the experiments, the runtime or the lockfile change, and weekly. It is not a required check, so read its result before merging such a PR.
+The [Linux trials](.github/workflows/linux-trials.yml) workflow runs the Phase 0 sandbox trials in a Debian 13 container, using a scripted local provider and no credentials. It runs when the experiments, the runtime or the lockfile change, and weekly. It is not a required check, so read its result before merging such a PR. Its container image, Claude Code and uv versions are updated by hand.
 
 If a workflow fails on `main`, the failure watcher opens an issue and closes it after the next success.
 
