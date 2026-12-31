@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, Field
 
 from .contracts import Binding, Positive, Record
 from .policy import VERSION, Request, Usage, evaluate
@@ -43,9 +43,15 @@ class Proposal(Event):
     ]
 
 
+class Review(Record):
+    choice: Literal["approved", "rejected"]
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class Completion(Event):
     kind: Literal["result"] = "result"
     result: Result
+    review: Review | None = None
 
 
 def _append(store: Registry, event: Proposal | Completion) -> None:
@@ -108,13 +114,24 @@ def propose(store: Registry, request: Request) -> Proposal:
     return event
 
 
-def _check_result(proposal: Proposal, result: Result) -> None:
+def _check_result(proposal: Proposal, result: Result, review: Review | None) -> None:
+    if review is not None and (proposal.operation, proposal.outcome, result) != (
+        "edit",
+        "review",
+        "skipped",
+    ):
+        raise ValueError("Review requires an unexecuted edit")
     if result != "skipped" and proposal.outcome != "allow":
         raise ValueError("Only an allowed simulation can succeed or fail")
 
 
 def complete(
-    store: Registry, session_id: UUID, action_id: UUID, result: Result
+    store: Registry,
+    session_id: UUID,
+    action_id: UUID,
+    result: Result,
+    *,
+    review: Review | None = None,
 ) -> Completion:
     current = store.get(session_id)
     rows = store.db.execute(
@@ -131,7 +148,7 @@ def complete(
         or proposal.agent_instance_id != current.agent.instance_id
     ):
         raise ValueError("Stale or mismatched proposal")
-    _check_result(proposal, result)
+    _check_result(proposal, result, review)
     event = Completion(
         binding=current.binding,
         sequence=_next(store, current.binding),
@@ -139,6 +156,7 @@ def complete(
         action_id=action_id,
         agent_instance_id=current.agent.instance_id,
         result=result,
+        review=review,
     )
     _append(store, event)
     return event
@@ -179,6 +197,6 @@ def replay(store: Registry, session_id: UUID) -> list[Proposal | Completion]:
             parent = pending.pop(event.action_id, None)
             if parent is None or parent.binding != event.binding:
                 raise ValueError("Unmatched result")
-            _check_result(parent, event.result)
+            _check_result(parent, event.result, event.review)
         events.append(event)
     return events

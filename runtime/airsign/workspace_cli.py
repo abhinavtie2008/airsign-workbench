@@ -24,16 +24,18 @@ Root = Annotated[
 ]
 
 
+def database_path() -> Path:
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    if not state.is_absolute():
+        raise ValueError("XDG_STATE_HOME must be absolute")
+    return state / "airsign" / "registry.sqlite3"
+
+
 @contextmanager
 def local(root: Path, *, register: bool = False) -> Iterator[Registry]:
     try:
-        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-        if not state.is_absolute():
-            raise ValueError("XDG_STATE_HOME must be absolute")
         owner = f"uid:{os.getuid()}" if hasattr(os, "getuid") else getpass.getuser()
-        with registry(
-            state / "airsign" / "registry.sqlite3", root, owner, register=register
-        ) as store:
+        with registry(database_path(), root, owner, register=register) as store:
             yield store
     except ValidationError as exc:
         issues = [
@@ -174,3 +176,56 @@ def replay(session_id: UUID, root: Root = Path(".")) -> None:
         events = history(store, session_id)
     for event in events:
         typer.echo(event.model_dump_json())
+
+
+def _terminal(message: str) -> str:
+    # Candidate bytes come from stdin. Only the controlling terminal can decide.
+    with (
+        open("/dev/tty", "w", encoding="utf-8") as output,
+        open("/dev/tty", encoding="utf-8") as keyboard,
+    ):
+        print(message, end="", file=output, flush=True)
+        return keyboard.readline(128).removesuffix("\n")
+
+
+@sessions.command()
+def review(
+    session_id: UUID,
+    path: str,
+    expected_revision: Annotated[int, typer.Option(min=1)],
+    decide: Annotated[
+        bool,
+        typer.Option(
+            "--decide", help="Ask for a simulated decision on the controlling terminal."
+        ),
+    ] = False,
+    root: Root = Path("."),
+) -> None:
+    """Preview a full replacement from standard input in a fresh Linux session."""
+    import sys
+
+    from .review import LIMIT, review_patch
+
+    if not sys.platform.startswith("linux") or sys.stdin.isatty():
+        raise typer.BadParameter("Pipe a replacement file on Linux.")
+    with local(root) as store:
+        session = store.get(session_id, expected_revision)
+        workspace = store.workspace.root
+    try:
+        result = review_patch(
+            session,
+            database_path(),
+            workspace,
+            path,
+            sys.stdin.buffer.read(LIMIT + 1),
+            typer.echo,
+            _terminal if decide else None,
+        )
+    except (ValueError, OSError, sqlite3.Error) as exc:
+        raise typer.BadParameter(
+            "Review unavailable. Check scope, session, input and terminal. No edit applied."
+        ) from exc
+    if result:
+        typer.echo(f"Simulation {result.choice}. No edit applied.")
+        if result.choice == "rejected":
+            raise typer.Exit(code=1)

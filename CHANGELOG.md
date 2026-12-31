@@ -17,6 +17,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Preview a text replacement and optionally record a one-time simulated decision on the controlling terminal (#59).
 - Copy individually authorized files into disposable scratch storage and check original versions before handoff (#57).
 - Connect the scripted broker to the packaged session daemon and exercise the decision and result sequence from the installed wheel (#53).
 - Withhold both tools when a scripted response pairs a permitted read with an unsupported command in either order (#45).
