@@ -10,11 +10,13 @@ export UV_PROJECT_ENVIRONMENT="$scratch/runtime"
 uv sync --locked --no-dev --no-install-project
 uv pip install --python "$scratch/runtime/bin/python" --no-deps "$scratch"/*.whl
 uv pip check --python "$scratch/runtime/bin/python"
+cp scripts/check_adapter.py "$scratch/"
 (
   cd "$scratch"
   runtime/bin/airsign --version
   runtime/bin/airsign doctor --json
   runtime/bin/python -I -m airsign doctor
+  runtime/bin/python -I check_adapter.py
   runtime/bin/python -I - <<'PY'
 from importlib.util import find_spec
 

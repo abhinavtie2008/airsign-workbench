@@ -16,8 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from airsign.receipts import replay
-from airsign.registry import registry
+from airsign.daemon import Observation, delivery_guard
 
 from . import effects, handoff, https, signed
 from .fixture import NEW, OLD, PROTECTED, SOURCE, fixture, verify
@@ -106,7 +105,14 @@ class Gate:
 
     def record(self, event, reason=None):
         if self.service is not None and self.operation != "unknown":
-            self.service.record(self.request_id, event, reason, self.grant)
+            self.service.record(
+                Observation(
+                    action_id=self.request_id,
+                    event=event,
+                    reason=reason,
+                    enrollment=self.grant.enrollment if self.grant else None,
+                )
+            )
             return
         self.audit.gate_event(
             self.request_id,
@@ -276,17 +282,17 @@ class Gate:
             if reply != ping:
                 return "invalid_authorization" if reply else "disconnected"
         # Recheck after waiting, holding both locks through delivery.
-        store = locks.enter_context(
-            registry(
-                case.state / "airsign/registry.sqlite3",
-                case.original,
-                f"uid:{os.getuid()}",
+        try:
+            locks.enter_context(
+                delivery_guard(
+                    case.session,
+                    case.state / "airsign/registry.sqlite3",
+                    case.original,
+                    decision,
+                )
             )
-        )
-        sid = case.session.binding.session_id
-        current = store.require_current(sid, decision.binding)
-        if current != case.session or replay(store, sid)[-1] != decision:
-            return "check_failed"
+        except TimeoutError:
+            return "session_expired"
         if operation == "edit":
             locks.enter_context(case.roster.authorize(grant))
             self.grant = grant
@@ -295,8 +301,8 @@ class Gate:
                 return "timeout"
         if not (
             0
-            <= (datetime.now(UTC) - current.recorded_at).total_seconds()
-            < current.mandate.limits.max_seconds
+            <= (datetime.now(UTC) - case.session.recorded_at).total_seconds()
+            < case.session.mandate.limits.max_seconds
         ):
             return "session_expired"
         return "authorized"
