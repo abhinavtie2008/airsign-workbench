@@ -1,12 +1,12 @@
 name: Failure watcher
 
-# A red main branch should not depend on someone opening the Actions tab. When CI
-# finishes on main, this opens one issue (or comments on the open one) and closes
+# A red main branch should not depend on someone opening the Actions tab. When CI or
+# the Linux trials finish on main, this opens one issue (or comments on the open one) and closes
 # it at the next success.
 on:
   # Safe here: runs only for main, checks out nothing and runs no code from the run.
   workflow_run: # zizmor: ignore[dangerous-triggers]
-    workflows: [CI]
+    workflows: [CI, Linux trials]
     types: [completed]
 
 permissions: {}
