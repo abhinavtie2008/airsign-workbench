@@ -11,3 +11,4 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 - Redacted session receipts with replay (#3).
 - Linux experiments for signed, one-use fixture approvals with reviewer history and recovery (#4 to #9).
 - Contributor CI checks, review rules, templates, security policy and the Apache 2.0 license (#11).
+- Integration tests and a Linux trial covering CLI policy receipts, signed fixture edits and recovery together (#10).
