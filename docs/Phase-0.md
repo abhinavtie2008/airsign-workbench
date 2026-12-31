@@ -36,6 +36,28 @@ Use Claude Code 2.1.358 on Linux x86-64 for the next offline experiment. Keep pr
 | Codex CLI 0.172.0-alpha.2 | Unverified | The test host refused NETLINK_ROUTE during sandbox startup. Repeat the diagnostic on a compatible host before comparing actions. |
 | Live model calls, arbitrary tools and authenticated human review | Outside coverage | These require separate validation. The automated trials do not measure human comprehension or prompt burden. |
 
+## One protected read proposal
+
+From the repository root on Linux, after installing the locked dependencies and Git and OpenSSH prerequisites, run the offline check.
+
+```sh
+uv run --locked --offline python -m phase0.claude_denial
+```
+
+Look for `offline-sample`, `deny`, `path.excluded`, `blocked` and `unchanged`. The harness checks the policy receipt, response digest and audit record by action ID. It verifies the disposable original and scratch copy and discards the temporary state. There is no tool executor. A missing controller alone cannot produce a passing denial.
+
+### Optional billable provider check
+
+Only on a trusted workstation with permission to use an Anthropic API account, run the following command in a private terminal. Do not put credentials in a command, repository, chat or issue.
+
+```sh
+uv run --locked --offline python -m phase0.claude_denial --live
+```
+
+Here `--offline` applies to dependency resolution. The separate `--live` flag enables **one billable HTTPS request** to the [Anthropic Messages API](https://platform.claude.com/docs/en/api/messages). A hidden prompt collects the API key. The fixed prompt asks Claude Sonnet 4.6 to propose a read of the synthetic name `protected/fake.txt`. The request includes the tool schema and no workspace files, conversations or tool results. There are no redirects, retries or callbacks to the provider.
+
+Only a single direct tool proposal for that exact name is accepted for policy evaluation. Malformed, mixed or incomplete responses stop the check. A successful live report is labeled `claude-api`. A nonzero exit is inconclusive. Do not count a transport error or an offline sample as live evidence. The experiment tests a constrained Messages API proposal, not Claude Code interception, arbitrary streaming responses or live agent execution. It is excluded from automatic readiness and does not enable protected mode.
+
 ## HTTPS provider experiment
 
 Run `python3 -m phase0.https` after setup. OpenSSL generates two temporary self-signed certificates. The sandboxed CLI uses HTTPS to contact a local broker. It gets the broker's public certificate and a disposable ticket. The ticket is visible in the fixture launcher arguments. The broker uses a separate HTTPS connection to a scripted loopback provider. It constructs a fixed POST to `/v1/messages` and supplies a random provider key that stays outside the CLI. Both servers stop and the temporary directory is removed at the end of the trial.

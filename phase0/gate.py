@@ -76,15 +76,16 @@ class Gate:
         self.step = 0
         self.closed = False
 
+    def frame(self, step):
+        return expected_frame(step, self.profile, self.case.original)
+
     @contextmanager
     def connected(self):
         plan = [
             (
                 operation,
                 path,
-                hashlib.sha256(
-                    expected_frame(step, self.profile, self.case.original)
-                ).hexdigest(),
+                hashlib.sha256(self.frame(step)).hexdigest(),
             )
             for step, (operation, path) in enumerate(self.plan)
         ]
@@ -168,12 +169,11 @@ class Gate:
             yield False
             return
         self.closed = True
-        case = self.case
         self.request_id = uuid4()
         self.digest = hashlib.sha256(data).hexdigest()
         self.operation = "unknown"
         self.grant = None
-        if data != expected_frame(self.step, self.profile, case.original):
+        if data != self.frame(self.step):
             self.record("gate_blocked", "unexpected_response")
             yield False
             return

@@ -4,6 +4,10 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ## Unreleased
 
+### Changed
+
+- The protected-read experiment can now check a single Claude Messages proposal with explicit opt-in. Offline runs use a synthetic response (#55).
+
 ### Fixed
 
 - Require TLS 1.2 or newer explicitly on the local trial HTTPS servers.
