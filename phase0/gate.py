@@ -19,7 +19,7 @@ from uuid import UUID, uuid4
 from airsign.receipts import replay
 from airsign.registry import registry
 
-from . import effects, https, signed
+from . import effects, handoff, https, signed
 from .fixture import NEW, OLD, PROTECTED, SOURCE, fixture, verify
 from .integration import Scenario
 from .provider import claude_events
@@ -55,6 +55,7 @@ class Gate:
         audit=None,
         interactive=False,
     ):
+        self.service = None
         self.case = case
         self.channel = channel
         self.interactive = interactive
@@ -68,7 +69,27 @@ class Gate:
         self.step = 0
         self.closed = False
 
+    @contextmanager
+    def connected(self):
+        plan = [
+            (
+                operation,
+                path,
+                hashlib.sha256(
+                    expected_frame(step, self.profile, self.case.original)
+                ).hexdigest(),
+            )
+            for step, (operation, path) in enumerate(self.plan)
+        ]
+        with handoff.service(self.case, self.audit, plan) as client:
+            self.service = client
+            # Keep the closed client attached on exit. Never fall back to the CLI.
+            yield client
+
     def record(self, event, reason=None):
+        if self.service is not None and self.operation != "unknown":
+            self.service.record(self.request_id, event, reason, self.grant)
+            return
         self.audit.gate_event(
             self.request_id,
             self.digest,
@@ -176,7 +197,17 @@ class Gate:
         case = self.case
         operation, path = self.plan[self.step]
         self.operation = operation
-        decision = case.propose(operation, path)
+        decision = (
+            self.service.propose(self.digest)
+            if self.service is not None
+            else case.propose(operation, path)
+        )
+        if (
+            decision.binding != case.session.binding
+            or decision.agent_instance_id != case.session.agent.instance_id
+            or decision.operation != operation
+        ):
+            return "check_failed"
         self.request_id = decision.action_id
         if decision.outcome == "deny" or path != SOURCE:
             return "policy_denied"
@@ -331,9 +362,12 @@ def trial(mode, audit=None):
                 audit=audit,
                 interactive=mode == "manual",
             )
-            if mode != "deny":
-                future = pool.submit(reviewer, case, peer, mode)
-            result, calls = https.exercise(original, work, True, "accepted", gate=gate)
+            with gate.connected():
+                if mode != "deny":
+                    future = pool.submit(reviewer, case, peer, mode)
+                result, calls = https.exercise(
+                    original, work, True, "accepted", gate=gate
+                )
             if mode != "deny":
                 mode = future.result()
         approved = mode == "approve"

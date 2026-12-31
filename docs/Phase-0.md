@@ -158,7 +158,13 @@ After the HTTPS and CLI setup, run the four scenarios with the local Claude Code
 uv run --locked --offline python -m phase0.gate
 ```
 
-The broker buffers a full scripted response before sending any bytes to Claude. It accepts only the next exact response in the fixture sequence. It records a simulated CLI policy decision for that specific action, then checks the controller connection for an allowed read. A protected read stops immediately. For an edit, the broker waits up to four seconds for a disposable reviewer signature covering the receipt, enrollment, scratch target and response digest. It rechecks the session and enrollment before delivery. A refused response closes the gate for that run.
+The broker buffers a full scripted response before sending any bytes to Claude. It accepts only the next exact response in the fixture sequence. It sends the response digest to a local decision service and waits for a committed simulation receipt. For an allowed read, the broker then checks the controller connection. A protected read stops immediately. For an edit, the broker waits up to four seconds for a disposable reviewer signature covering the receipt, enrollment, scratch target and response digest. It rechecks the session and enrollment before delivery. A refused response closes the gate for that run.
+
+Each trial starts a separate service process with the session, reviewer enrollment and fixed sequence of operations, paths and response digests. A private Linux socket pair connects it to the trusted broker. There is no listening port. The service uses the same registry and policy evaluator as the CLI. It commits each proposal before replying and acknowledges each audit event after storage. The broker retains responsibility for checking signatures, holding locks during delivery, interpreting tool reports and inspecting files.
+
+A decision in the temporary session registry and its matching events in review history share an action ID. For example, a denied read produces a denial receipt and a blocked event with no tool report. These stores commit separately. Service loss can leave an incomplete record. The broker stops on a failed exchange and never retries a delivery. Loss after authorization cannot recall bytes already released. Use `--record` to retain the review events. The session registry remains disposable.
+
+The service trusts the broker's observations. It cannot authenticate arbitrary clients, accept arbitrary paths or resume an interrupted session. The experiment does not enable live agent execution or protected mode in the installed package.
 
 | Scenario | Tool results expected | Scratch copy |
 | --- | --- | --- |

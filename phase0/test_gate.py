@@ -304,3 +304,73 @@ class GateTests(unittest.TestCase):
             self.assertFalse(self.gate.observe(self.result()))
         self.assertEqual(self.events()[-1], "tool_reported_success")
         self.assertFalse(self.release(self.edit))
+
+    def test_service_commits_before_delivery_and_records_result(self):
+        with (
+            self.gate.connected(),
+            patch.object(self.case, "propose", side_effect=AssertionError),
+        ):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(self.release, self.read)
+                ping = self.peer.recv(17)
+                timeline = self.case.timeline()
+                self.assertEqual(len(timeline), 1)
+                self.assertEqual(timeline[0]["outcome"], "allow")
+                self.assertEqual(self.events(), [])
+                self.peer.sendall(ping)
+                self.assertTrue(pending.result())
+            self.assertTrue(self.gate.observe(self.result()))
+            rows = self.gate.audit.history()
+            self.assertEqual(
+                [row["request_id"] for row in rows], [timeline[0]["action_id"]] * 4
+            )
+            self.assertEqual(rows[-1]["event"], "effect_unchanged")
+            self.assertNotIn("PRIVATE_SAMPLE", json.dumps(rows))
+
+    def test_service_loss_before_proposal_has_no_cli_fallback(self):
+        with self.gate.connected() as client:
+            client.channel.close()
+            self.assertFalse(self.release(self.read))
+        self.assertEqual(self.case.timeline(), [])
+        self.assertEqual(self.events(), [])
+
+    def test_service_loss_after_delivery_keeps_incomplete_evidence(self):
+        with self.gate.connected() as client:
+            self.assertTrue(self.deliver_read())
+            client.channel.close()
+            self.assertFalse(self.gate.observe(self.result()))
+            self.assertFalse(self.release(self.edit))
+        self.assertEqual(self.events(), ["gate_authorized", "gate_delivered"])
+        self.assertEqual(len(self.case.timeline()), 1)
+
+    def test_service_wrong_action_stops_exchange(self):
+        with self.gate.connected():
+            self.assertTrue(self.deliver_read())
+            self.gate.request_id = gate.uuid4()
+            self.assertFalse(self.gate.observe(self.result()))
+            self.assertFalse(self.release(self.edit))
+        self.assertEqual(self.events(), ["gate_authorized", "gate_delivered"])
+
+    def test_service_rejects_wrong_frame_digest(self):
+        with self.gate.connected() as client, self.assertRaises(OSError):
+            client.propose("0" * 64)
+        self.assertEqual(self.case.timeline(), [])
+
+    def test_service_cannot_repeat_decision_after_restart(self):
+        with self.gate.connected():
+            self.assertTrue(self.deliver_read())
+        other = gate.Gate(self.case, self.gate.channel)
+        with other.connected(), other.release(self.read) as allowed:
+            self.assertFalse(allowed)
+        self.assertEqual(len(self.case.timeline()), 1)
+
+    def test_service_signed_edit_and_revocation(self):
+        with self.gate.connected():
+            self.review("revoke")
+        self.assert_block("enrollment_changed")
+
+    def test_service_rejects_unexpected_packet_without_recording_it(self):
+        with self.gate.connected() as client, self.assertRaises(OSError):
+            client.exchange(b"PRIVATE_SAMPLE" * 400)
+        self.assertEqual(self.case.timeline(), [])
+        self.assertEqual(self.events(), [])
