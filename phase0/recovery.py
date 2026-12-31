@@ -4,23 +4,32 @@ import fcntl
 import hashlib
 import os
 import stat
+import time
 from contextlib import ExitStack, contextmanager
 
 from .fixture import NEW, OLD, SOURCE
 
 
+class ControllerBusy(ValueError):
+    """Another process holds the review store in the opposite mode."""
+
+
 @contextmanager
-def controller_lock(directory, *, recovery=False):
+def controller_lock(directory, *, recovery=False, deadline=None):
     # Cover the gap between the approval commit and the final SQLite transaction.
     fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
     try:
         mode = fcntl.LOCK_EX if recovery else fcntl.LOCK_SH
-        try:
-            fcntl.flock(fd, mode | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise ValueError(
-                "Review controller busy. Try again after it exits."
-            ) from None
+        while True:
+            try:
+                fcntl.flock(fd, mode | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if deadline is None or time.monotonic() >= deadline:
+                    raise ControllerBusy(
+                        "Review controller busy. Try again after it exits."
+                    ) from None
+                time.sleep(0.05)
         yield
     finally:
         os.close(fd)
@@ -59,6 +68,12 @@ def prepare(db, review, original):
     identity, before = _target(root)
     if before != hashlib.sha256(OLD.encode()).hexdigest():
         raise ValueError("Fixture changed before approval")
+    evidence = {
+        "root": root,
+        "identity": identity,
+        "before_hash": before,
+        "after_hash": hashlib.sha256(NEW.encode()).hexdigest(),
+    }
     db.execute(
         """INSERT INTO review_recovery
         (workspace,request_id,proposal_sha256,root,identity,before_hash,after_hash)
@@ -67,12 +82,10 @@ def prepare(db, review, original):
             review.grant.workspace,
             review.request_id,
             review.proposal_sha256,
-            root,
-            identity,
-            before,
-            hashlib.sha256(NEW.encode()).hexdigest(),
+            *evidence.values(),
         ),
     )
+    return evidence
 
 
 def observe(row):

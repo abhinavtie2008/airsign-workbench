@@ -1,16 +1,21 @@
 """Exercise signing and promotion without a provider or a user key."""
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import sqlite3
+import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
-from . import signed
+from . import recovery, restricted, signed
 from .fixture import MANDATE, NEW, SOURCE, fixture, verify
 from .restricted import project
 from .reviewers import Roster, identity
@@ -242,3 +247,80 @@ class SignedTests(unittest.TestCase):
     def test_disconnect_recorded_without_approval(self):
         self.assertFalse(self.pending.apply(b"", refusal="disconnected"))
         self.assertEqual(self.events(), ["enrolled", "requested", "disconnected"])
+
+    def test_timeout_after_write_is_not_recorded_as_failed(self):
+        def slow(repo, fixed=False):
+            if fixed:
+                raise subprocess.TimeoutExpired("test", 10)
+            return verify(repo, fixed)
+
+        with patch.object(restricted, "verify", slow):
+            self.assertFalse(self.pending.apply(self.signature))
+        self.assertEqual((self.original / SOURCE).read_text(), NEW)
+        self.assertEqual(self.events()[-2:], ["approved", "observed_after"])
+        self.assertEqual(self.pending.outcome, "observed_after")
+        self.assertEqual(self.roster.recover(), [])
+
+    def test_partial_write_is_recorded_as_conflict(self):
+        def partial(original, work, **kwargs):
+            (original / SOURCE).write_bytes(b"incomplete")
+            raise OSError
+
+        with patch.object(signed, "promote", partial):
+            self.assertFalse(self.pending.apply(self.signature))
+        self.assertEqual(self.events()[-1], "observed_conflict")
+
+    def test_missing_target_is_recorded_as_unavailable(self):
+        def remove(original, work, **kwargs):
+            (original / SOURCE).unlink()
+            raise OSError
+
+        with patch.object(signed, "promote", remove):
+            self.assertFalse(self.pending.apply(self.signature))
+        self.assertEqual(self.events()[-1], "observed_unavailable")
+
+    def test_busy_recovery_does_not_waste_approval(self):
+        held = threading.Event()
+
+        def recover_briefly():
+            with recovery.controller_lock(self.roster.directory, recovery=True):
+                held.set()
+                time.sleep(0.3)
+
+        thread = threading.Thread(target=recover_briefly)
+        thread.start()
+        self.assertTrue(held.wait(5))
+        try:
+            self.assertTrue(self.pending.apply(self.signature))
+        finally:
+            thread.join()
+        self.assertEqual(self.events()[-2:], ["approved", "applied"])
+
+    def test_controller_busy_until_deadline_closes_request(self):
+        with recovery.controller_lock(self.roster.directory, recovery=True):
+            self.pending._deadline = time.monotonic() + 0.2
+            self.assertFalse(self.pending.apply(self.signature))
+        self.assertEqual(self.events(), ["enrolled", "requested", "unavailable"])
+        verify(self.original)
+
+    def test_manual_review_reports_an_unverified_edit(self):
+        def slow(repo, fixed=False):
+            if fixed:
+                raise subprocess.TimeoutExpired("test", 10)
+            return verify(repo, fixed)
+
+        def proof(path):
+            return signed.sign(self.key, path.with_suffix("").read_bytes())
+
+        candidate = contextlib.nullcontext((self.original, self.work))
+        output = io.StringIO()
+        with (
+            patch.object(signed.combined, "candidate", return_value=candidate),
+            patch.object(signed, "read_decision", return_value="approved"),
+            patch.object(signed, "read_proof", proof),
+            patch.object(restricted, "verify", slow),
+            patch.object(signed.sys, "stdin"),
+            contextlib.redirect_stdout(output),
+        ):
+            self.assertEqual(signed.manual(self.roster, "alice"), 1)
+        self.assertIn("Not verified observed_after", output.getvalue())
