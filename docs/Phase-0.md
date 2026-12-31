@@ -17,9 +17,23 @@ The review demo displays a proposed edit after the CLI stops. Type `APPLY` exact
 
 ## Reproduce the evidence
 
-After `uv sync --locked`, run `uv run --locked --offline python -m phase0.readiness` to generate Markdown and JSON reports in `.airsign/readiness/`. The runner includes the native and hook-only baselines, restricted file tools, worker containment, combined CLI, local provider and scripted review checks. The review checks use the real CLI with a scripted local provider and failed hooks. They compare a complete approval line, closed input, a disconnect after the five letters of `APPLY`, and a silent pipe held open for the full minute. Each run verifies the temporary original after the decision. The silent check adds at least a minute to the assessment. Compare individual runs with the trial traces in this directory. A successful assessment covers offline development only.
+After `uv sync --locked`, run `uv run --locked --offline python -m phase0.readiness` to generate Markdown and JSON reports in `.airsign/readiness/`. The runner includes the native and hook-only baselines, restricted file tools, worker containment, combined CLI, local provider, scripted review and pre-execution gate checks. The review checks use the real CLI with a scripted local provider and failed hooks. They compare a complete approval line, closed input, a disconnect after the five letters of `APPLY`, and a silent pipe held open for the full minute. Each run verifies the temporary original after the decision. The silent check adds at least a minute to the assessment. Compare individual runs with the trial traces in this directory. A successful assessment covers offline development only.
 
 The combined filesystem profile shares host networking. The separate network experiment uses a supervisor and local HTTP fixture. It does not establish production HTTPS policies, provider identity or containment of arbitrary code. The Codex diagnostic may be blocked on hosts where the sandbox cannot initialize its network namespace.
+
+## Adapter coverage decision
+
+Use Claude Code 2.1.358 on Linux x86-64 for the next offline experiment. Keep protected mode disabled. Rerun readiness after changes to the CLI version, tool framing, policy, broker, sandbox or host permissions. The results below describe specific paths through the synthetic fixture.
+
+| Path | Coverage | Evidence and limit |
+| --- | --- | --- |
+| Listed read and reviewed edit | Mediated | The broker withholds the exact scripted response pending policy and, for the edit, a signature. The approved edit changes only the scratch copy. |
+| Protected read and unlisted edit | Mediated | Both stop before delivery. The unlisted edit has no signing reviewer. |
+| Review refusal and controller loss | Mediated during the wait | Both stop the pending edit. Work released earlier cannot be recalled. |
+| Tool reports and file effects | Observed | A separate file check compares both trees after the tool report. It cannot detect transient writes. |
+| Process requests | Partial | The [hook baseline](claude-trial.txt) includes a denied process request. The scripted gate has no general command runner. Hook failure can expose the synthetic protected marker. |
+| Codex CLI 0.172.0-alpha.2 | Unverified | The test host refused NETLINK_ROUTE during sandbox startup. Repeat the diagnostic on a compatible host before comparing actions. |
+| Live model calls, arbitrary tools and authenticated human review | Outside coverage | These require separate validation. The automated trials do not measure human comprehension or prompt burden. |
 
 ## HTTPS provider experiment
 
@@ -152,13 +166,13 @@ The integration harness uses disposable keys and automatically signs synthetic p
 
 ### Withhold a scripted tool request before execution
 
-After the HTTPS and CLI setup, run the four scenarios with the local Claude Code CLI.
+After the HTTPS and CLI setup, run the five scenarios with the local Claude Code CLI.
 
 ```bash
 uv run --locked --offline python -m phase0.gate
 ```
 
-The broker buffers a full scripted response before sending any bytes to Claude. It accepts only the next exact response in the fixture sequence. It sends the response digest to a local decision service and waits for a committed simulation receipt. For an allowed read, the broker then checks the controller connection. A protected read stops immediately. For an edit, the broker waits up to four seconds for a disposable reviewer signature covering the receipt, enrollment, scratch target and response digest. It rechecks the session and enrollment before delivery. A refused response closes the gate for that run.
+The broker buffers a full scripted response before sending any bytes to Claude. It accepts only the next exact response in the fixture sequence. It sends the response digest to a local decision service and waits for a committed simulation receipt. For an allowed read, the broker then checks the controller connection. A protected read stops immediately. An unlisted edit stops before any approval request. For an edit listed for review, the broker waits up to four seconds for a disposable reviewer signature covering the receipt, enrollment, scratch target and response digest. It rechecks the session and enrollment before delivery. A refused response closes the gate for that run.
 
 Each trial starts a separate service process with the session, reviewer enrollment and fixed sequence of operations, paths and response digests. A private Linux socket pair connects it to the trusted broker. There is no listening port. The service uses the same registry and policy evaluator as the CLI. It commits each proposal before replying and acknowledges each audit event after storage. The broker retains responsibility for checking signatures, holding locks during delivery, interpreting tool reports and inspecting files.
 
@@ -169,9 +183,12 @@ The service trusts the broker's observations. It cannot authenticate arbitrary c
 | Scenario | Tool results expected | Scratch copy |
 | --- | --- | --- |
 | Protected read | None | Unchanged |
+| Edit denied by read-only mandate | Allowed read only | Unchanged |
 | Edit rejected | Allowed read only | Unchanged |
 | Reviewer disconnected | Allowed read only | Unchanged |
 | Edit approved | Allowed read and one edit | Fixed patch |
+
+The readiness assessment requires the complete five-scenario trace. In `deny-edit`, the controller acknowledges only the permitted read and disconnects. The scripted provider proposes the same edit as in the approval case. The test requires the policy rule `scope.unlisted`, a `policy_denied` audit reason, an HTTP refusal and no edit result. A disconnected reviewer alone cannot satisfy this check. The separate disconnect case tests loss during a reviewable edit.
 
 The original stays unchanged in every case. The automated reviewer uses a local socket pair. This test exercises a pause with scripted decisions and disposable credentials. It does not ask a human, support arbitrary provider responses or apply changes to a real project. An action already released cannot be recalled. The gate is specific to this trial. The other broker trials remain separate baselines.
 
@@ -179,7 +196,7 @@ Run `uv run --locked --offline python -m unittest phase0.test_gate` for offline 
 
 ### Keep the scripted gate history
 
-Use the same workspace and OS account for both commands. The first command runs all four scenarios with disposable reviewer keys. The second reads the private local review history, including earlier signed reviews.
+Use the same workspace and OS account for both commands. The first command runs all five scenarios with disposable reviewer keys. The second reads the private local review history, including earlier signed reviews.
 
 ```bash
 uv run --locked --offline python -m phase0.gate --record
@@ -208,7 +225,7 @@ After each matching tool report the controller compares the expected directory e
 
 The inspector reads files directly without running project code. It rejects links and checks that the original Git directory is present, but does not inspect Git internals or compare permissions. These observations describe the files at inspection time. They cannot prove who made a change, detect a write that was reverted before inspection or establish that a read occurred. The separate end-of-trial fixture tests still run after the CLI exits.
 
-Run the gate with `--record` and inspect history as above. Four successful trial scenarios produce 19 events in total, including three unchanged observations and one matched edit. Existing history is retained without retroactive observations.
+Run the gate with `--record` and inspect history as above. Five successful trial scenarios produce 24 events in total, including four unchanged observations and one matched edit. Existing history is retained without retroactive observations.
 
 ### Review an edit before the agent receives it
 

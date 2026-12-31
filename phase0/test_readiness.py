@@ -99,3 +99,29 @@ class ReadinessTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["stdin"], "APPLY")
             self.assertEqual(r.assess("silent", env)["status"], "failed")
             self.assertIsNone(run.call_args.kwargs["stdin"])
+
+    def test_gate_requires_exact_denial_and_disconnect_traces(self):
+        text = (r.ROOT / "docs/gate-trial.txt").read_text()
+        self.assertEqual(r.trace("gate", text)["status"], "pass")
+        for name in ("deny-edit", "disconnect", "reject", "approve"):
+            with self.subTest(name=name):
+                bad = text.replace("PASS " + name + " |", "PASS deny |")
+                self.assertEqual(r.trace("gate", bad)["status"], "failed")
+        self.assertEqual(
+            r.trace(
+                "gate",
+                text.replace(
+                    "deny-edit | tool results 1", "deny-edit | tool results 2"
+                ),
+            )["status"],
+            "failed",
+        )
+
+    def test_gate_requires_pinned_cli_and_sandbox(self):
+        env = dict(self.env, claude="unknown", bubblewrap="missing", worker="missing")
+        with patch.object(r, "run") as start:
+            result = r.assess("gate", env)
+            self.assertEqual(result["status"], "blocked")
+            self.assertIn("Claude Code", result["detail"])
+            self.assertIn("bubblewrap", result["detail"])
+            start.assert_not_called()

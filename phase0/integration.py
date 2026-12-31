@@ -20,7 +20,7 @@ from .reviewers import Roster
 class Scenario:
     """Run CLI commands in separate processes against disposable state."""
 
-    def __init__(self, original, work, state):
+    def __init__(self, original, work, state, *, read_only=False):
         self.original = original
         self.work = work
         self.state = state
@@ -31,7 +31,7 @@ class Scenario:
                     "objective": MANDATE["objective"],
                     "scope": {
                         "read": MANDATE["allow_read"],
-                        "edit_with_review": MANDATE["review_edit"],
+                        "edit_with_review": [] if read_only else MANDATE["review_edit"],
                         "exclude": MANDATE["protected"],
                     },
                     "limits": {"max_actions": 12, "max_seconds": 300},
