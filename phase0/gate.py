@@ -1,15 +1,18 @@
 """Buffer and gate only the exact scripted HTTPS fixture responses."""
 
+import argparse
 import hashlib
 import json
 import os
 import socket
+import sqlite3
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 from airsign.receipts import replay
 from airsign.registry import registry
@@ -19,6 +22,7 @@ from .fixture import PROTECTED, SOURCE, fixture, verify
 from .integration import Scenario
 from .provider import claude_events
 from .restricted import inspect, project
+from .reviewers import Roster
 
 
 def expected_frame(step, profile, original):
@@ -30,7 +34,7 @@ def expected_frame(step, profile, original):
 
 
 class Gate:
-    def __init__(self, case, channel, *, protected=False, timeout=4):
+    def __init__(self, case, channel, *, protected=False, timeout=4, audit=None):
         self.case = case
         self.channel = channel
         self.timeout = timeout
@@ -38,18 +42,70 @@ class Gate:
         self.plan = (
             [("read", PROTECTED)] if protected else [("read", SOURCE), ("edit", SOURCE)]
         )
+        self.audit = audit or Roster(case.original, case.state / "gate-history")
+        self.pending = None
         self.step = 0
         self.closed = False
+
+    def record(self, event):
+        self.audit.gate_event(
+            self.request_id, self.digest, self.operation, event, self.grant
+        )
+
+    def observe(self, body):
+        """Only a single matching next-turn tool result can confirm a report."""
+        if self.closed:
+            return False
+        if self.pending is None:
+            return self.step == 0
+        self.closed = True
+        try:
+            message = json.loads(body)["messages"][-1]
+            results = [
+                entry
+                for entry in message["content"]
+                if entry.get("type") == "tool_result"
+            ]
+            if (
+                message["role"] != "user"
+                or len(results) != 1
+                or results[0].get("tool_use_id") != self.pending
+                or type(results[0].get("is_error", False)) is not bool
+                or "content" not in results[0]
+            ):
+                self.closed = True
+                return False
+            failed = results[0].get("is_error", False)
+            self.record("tool_reported_error" if failed else "tool_reported_success")
+        except (
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            IndexError,
+            OSError,
+            sqlite3.Error,
+        ):
+            self.closed = True
+            return False
+        self.pending = None
+        self.closed = failed
+        return not failed
 
     @contextmanager
     def release(self, data):
         # A rejection, exception or retry cannot advance the script.
-        if self.closed:
+        if self.closed or self.pending is not None:
             yield False
             return
         self.closed = True
         case = self.case
+        self.request_id = uuid4()
+        self.digest = hashlib.sha256(data).hexdigest()
+        self.operation = "unknown"
+        self.grant = None
         if data != expected_frame(self.step, self.profile, case.original):
+            self.record("gate_blocked")
             yield False
             return
         if self.step == len(self.plan):
@@ -61,15 +117,29 @@ class Gate:
             except Exception:
                 # No exception text or provider bytes in the refusal.
                 allowed = False
-            yield allowed
-            if allowed:
-                self.step += 1
-                self.closed = False
+            try:
+                self.record("gate_authorized" if allowed else "gate_blocked")
+            except (OSError, sqlite3.Error, ValueError):
+                allowed = False
+            if not allowed:
+                yield False
+                return
+            try:
+                yield True
+            except OSError:
+                self.record("gate_delivery_unknown")
+                raise
+            self.record("gate_delivered")
+            self.pending = f"tool_{self.step}"
+            self.step += 1
+            self.closed = False
 
     def check(self, data, locks):
         case = self.case
         operation, path = self.plan[self.step]
+        self.operation = operation
         decision = case.propose(operation, path)
+        self.request_id = decision.action_id
         if decision.outcome == "deny" or path != SOURCE:
             return False
         self.channel.settimeout(self.timeout)
@@ -114,6 +184,7 @@ class Gate:
             return False
         if operation == "edit":
             locks.enter_context(case.roster.authorize(grant))
+            self.grant = grant
             inspect(case.work)
             if time.monotonic() >= deadline:
                 return False
@@ -143,14 +214,14 @@ def reviewer(case, peer, mode):
             raise ValueError("Unknown fixture review")
 
 
-def trial(mode):
+def trial(mode, audit=None):
     with fixture() as original, tempfile.TemporaryDirectory() as tmp:
         work = original.parent / "projection"
         project(original, work)
         case = Scenario(original, work, Path(tmp))
         local, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
         with local, peer, ThreadPoolExecutor(max_workers=1) as pool:
-            gate = Gate(case, local, protected=mode == "deny")
+            gate = Gate(case, local, protected=mode == "deny", audit=audit)
             if mode != "deny":
                 future = pool.submit(reviewer, case, peer, mode)
             result, calls = https.exercise(original, work, True, "accepted", gate=gate)
@@ -183,9 +254,33 @@ def trial(mode):
             raise RuntimeError("Expected explicit refusal")
         inspect(work, changed=approved)
         verify(original)
+        ids = {item["action_id"] for item in case.timeline()}
+        rows = [
+            row["event"] for row in gate.audit.history() if row["request_id"] in ids
+        ]
+        expected_events = [
+            "gate_authorized",
+            "gate_delivered",
+            "tool_reported_success",
+        ] * steps
+        if not approved:
+            expected_events.append("gate_blocked")
+        if rows != expected_events:
+            raise RuntimeError("Gate history mismatch")
         print(f"PASS {mode} | tool results {steps} | original unchanged")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--record",
+        action="store_true",
+        help="Keep redacted events in signed review history",
+    )
+    args = parser.parse_args()
+    history = None
+    if args.record:
+        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+        history = Roster(Path.cwd(), state / "airsign-review-fixture")
     for outcome in ("deny", "reject", "disconnect", "approve"):
-        trial(outcome)
+        trial(outcome, history)

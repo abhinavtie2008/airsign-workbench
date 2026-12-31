@@ -118,6 +118,9 @@ def broker(port, trust, key, ticket, listener_tls, *, gate=None):
             if len(body) != size or ticket.encode() in body:
                 self.send_error(403)
                 return
+            if gate is not None and not gate.observe(body):
+                self.send_error(403)
+                return
             outcome, data = forward(port, trust, key, body)
             outcomes.append(outcome)
             if outcome != "accepted":

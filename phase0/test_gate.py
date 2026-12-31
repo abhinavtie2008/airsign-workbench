@@ -1,5 +1,6 @@
 """Offline checks for withheld responses. No model or network credentials."""
 
+import json
 import socket
 import tempfile
 import unittest
@@ -53,11 +54,31 @@ class GateTests(unittest.TestCase):
         self.assertFalse(self.release(self.read))
         self.assertEqual(self.gate.step, 0)
 
+    def result(self, tool="tool_0", error=False):
+        return json.dumps(
+            {
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": tool,
+                                "is_error": error,
+                                "content": "PRIVATE_SAMPLE",
+                            }
+                        ],
+                    }
+                ]
+            }
+        ).encode()
+
     def review(self, mode):
         with ThreadPoolExecutor(max_workers=1) as pool:
             first = pool.submit(self.release, self.read)
             self.peer.sendall(self.peer.recv(17))
             self.assertTrue(first.result())
+            self.assertTrue(self.gate.observe(self.result()))
             if mode == "timeout":
                 self.gate.timeout = 0.2
             pending = pool.submit(self.release, self.edit)
@@ -85,3 +106,77 @@ class GateTests(unittest.TestCase):
 
     def test_wait_and_release_only_once(self):
         self.review("approve")
+
+    def events(self):
+        reopened = gate.Roster(self.case.original, self.gate.audit.directory)
+        return [row["event"] for row in reopened.history()]
+
+    def deliver_read(self):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.release, self.read)
+            self.peer.sendall(self.peer.recv(17))
+            return pending.result()
+
+    def test_delivery_is_not_execution(self):
+        self.assertTrue(self.deliver_read())
+        self.assertEqual(self.events(), ["gate_authorized", "gate_delivered"])
+        self.assertFalse(self.gate.observe(self.result("tool_1")))
+        self.assertFalse(self.gate.observe(self.result()))
+        self.assertEqual(self.events()[-1], "gate_delivered")
+        self.assertFalse(self.release(self.edit))
+
+    def test_reported_failure_closes_gate(self):
+        self.assertTrue(self.deliver_read())
+        self.assertFalse(self.gate.observe(self.result(error=True)))
+        self.assertEqual(self.events()[-1], "tool_reported_error")
+        self.assertFalse(self.release(self.edit))
+
+    def test_broken_write_remains_unknown(self):
+        def broken_write():
+            with self.gate.release(self.read) as allowed:
+                self.assertTrue(allowed)
+                raise BrokenPipeError("PRIVATE_SAMPLE")
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(broken_write)
+            self.peer.sendall(self.peer.recv(17))
+            with self.assertRaises(BrokenPipeError):
+                pending.result()
+        self.assertEqual(self.events(), ["gate_authorized", "gate_delivery_unknown"])
+        self.assertFalse(self.gate.observe(self.result()))
+
+    def test_audit_unavailable_blocks_delivery(self):
+        with patch.object(self.gate.audit, "gate_event", side_effect=OSError):
+            self.assertFalse(self.deliver_read())
+        self.assertFalse(self.release(self.read))
+        self.assertEqual(self.events(), [])
+
+    def test_signed_history_is_linked_and_redacted(self):
+        self.review("approve")
+        self.assertTrue(self.gate.observe(self.result("tool_1")))
+        rows = self.gate.audit.history()
+        self.assertEqual(
+            [row["request_id"] for row in rows],
+            [
+                decision["action_id"]
+                for decision in self.case.timeline()
+                for _ in range(3)
+            ],
+        )
+        self.assertEqual(
+            rows[-1]["fingerprint"], self.case.roster.lookup("demo").fingerprint
+        )
+        self.assertEqual(
+            self.events(),
+            ["gate_authorized", "gate_delivered", "tool_reported_success"] * 2,
+        )
+        for value in (
+            "PRIVATE_SAMPLE",
+            str(self.case.original),
+            "normalize.py",
+            "SSH SIGNATURE",
+        ):
+            self.assertNotIn(value, json.dumps(rows))
+        self.assertFalse(
+            gate.Roster(self.case.work, self.gate.audit.directory).history()
+        )

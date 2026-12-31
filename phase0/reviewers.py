@@ -152,6 +152,45 @@ class Roster:
             ),
         )
 
+    def gate_event(self, request_id, digest, operation, event, grant=None):
+        """Append a closed set of fixture events without saving tool payloads."""
+        if operation not in {"read", "edit", "unknown"} or not re.fullmatch(
+            "[0-9a-f]{64}", digest
+        ):
+            raise ValueError("Invalid gate evidence")
+        allowed = {
+            None: {"gate_blocked", "gate_authorized"},
+            "gate_authorized": {"gate_delivered", "gate_delivery_unknown"},
+            "gate_delivered": {"tool_reported_success", "tool_reported_error"},
+        }
+        with self._transaction() as db:
+            prior = db.execute(
+                """SELECT event,proposal_sha256,action FROM review_history
+                WHERE workspace=? AND request_id=? ORDER BY sequence DESC LIMIT 1""",
+                (str(self.root), str(request_id)),
+            ).fetchone()
+            action = "fixture.gate." + operation
+            if event not in allowed.get(prior[0] if prior else None, set()) or (
+                prior and prior[1:] != (digest, action)
+            ):
+                raise ValueError("Invalid gate transition")
+            db.execute(
+                """INSERT INTO review_history(
+                workspace,recorded_at,event,reviewer,fingerprint,enrollment,
+                request_id,proposal_sha256,action) VALUES(?,?,?,?,?,?,?,?,?)""",
+                (
+                    str(self.root),
+                    datetime.now(UTC).isoformat(),
+                    event,
+                    "fixture-reviewer" if grant else "controller",
+                    grant.fingerprint if grant else "",
+                    grant.enrollment if grant else "",
+                    str(request_id),
+                    digest,
+                    action,
+                ),
+            )
+
     def history(self):
         with self._transaction() as db:
             db.row_factory = sqlite3.Row

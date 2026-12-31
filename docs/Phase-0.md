@@ -170,3 +170,24 @@ The broker buffers a full scripted response before sending any bytes to Claude. 
 The original stays unchanged in every case. The automated reviewer uses a local socket pair. This test exercises a pause with scripted decisions and disposable credentials. It does not ask a human, support arbitrary provider responses or apply changes to a real project. An action already released cannot be recalled. The gate is specific to this trial. The other broker trials remain separate baselines.
 
 Run `uv run --locked --offline python -m unittest phase0.test_gate` for offline checks including partial responses, controller loss, timeouts, key revocation and duplicate delivery. Compare the CLI run against [the expected trace](gate-trial.txt).
+
+### Keep the scripted gate history
+
+Use the same workspace and OS account for both commands. The first command runs all four scenarios with disposable reviewer keys. The second reads the private local review history, including earlier signed reviews.
+
+```bash
+uv run --locked --offline python -m phase0.gate --record
+uv run --locked --offline python -m phase0.signed history
+```
+
+Without `--record`, the gate uses temporary storage. With it, events persist under the current workspace in the review database described above. The temporary reviewer is never added to the workspace roster. Filter actions beginning with `fixture.gate.` and group by `request_id`. The ID matches the simulation action when a policy decision exists. A response rejected before evaluation gets an independent ID. The digest identifies the buffered response. The simulation session itself is disposable.
+
+| Last event | Evidence |
+| --- | --- |
+| `gate_blocked` | The broker withheld the tool response. |
+| `gate_authorized` | Release was authorized. Delivery is unconfirmed. |
+| `gate_delivery_unknown` | The broker encountered a write error. Some bytes may have reached the client. |
+| `gate_delivered` | The broker finished writing the response. No matching tool result has been recorded. |
+| `tool_reported_success` or `tool_reported_error` | The client returned one matching tool result with that status. |
+
+If authorization cannot be recorded, the broker withholds the response. If storage fails later, the last recorded event may be incomplete. Missing or mismatched results leave execution unconfirmed. A reported success does not prove a file changed. The trial checks the scratch copy and original separately. No response body, result text, signature or target path is copied into the event log.
