@@ -38,10 +38,10 @@ EVENTS = {
     "applied": "The controller applied and verified the fixture edit.",
     "failed": "The edit attempt failed. The final file state is uncertain.",
     "stopped": "The controller stopped before attempting the edit.",
-    "observed_before": "Recovery found the original content.",
-    "observed_after": "Recovery found the proposed content.",
-    "observed_conflict": "Recovery found content matching neither version.",
-    "observed_unavailable": "Recovery could not verify the file.",
+    "observed_before": "At the time of observation, the file matched the original content.",
+    "observed_after": "At the time of observation, the file matched the proposed content.",
+    "observed_conflict": "At the time of observation, the file matched neither version.",
+    "observed_unavailable": "At the time of observation, the file could not be verified.",
 }
 
 REFUSALS = {
@@ -84,7 +84,7 @@ def _evidence(rows):
     if last in INCOMPLETE:
         lines.append("Incomplete history. " + INCOMPLETE[last])
     if last.startswith("observed_"):
-        lines.append("Recovery cannot establish who changed the file.")
+        lines.append("The observation cannot establish who changed the file.")
     return lines
 
 
