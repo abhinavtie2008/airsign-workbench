@@ -69,3 +69,16 @@ def doctor(
 
 def main() -> None:
     app()
+
+
+@app.command()
+def test_fixture() -> None:
+    """Run only the built-in failing and corrected tests in a Linux sandbox."""
+    from .fixture_runner import Case, run_case
+
+    checks: tuple[tuple[Case, str], ...] = (("baseline", "failed"), ("fixed", "passed"))
+    for case, expected in checks:
+        result = run_case(case)
+        typer.echo(result.model_dump_json())
+        if result.status != expected:
+            raise typer.Exit(code=1)

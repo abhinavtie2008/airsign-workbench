@@ -7,11 +7,15 @@ These experiments use temporary Git repositories, fake protected data and script
 The reference host was Debian 13 x86-64 with Git, Python 3.12, system Python 3.13, Bubblewrap 0.12, libffi.so.8 and libseccomp.so.2. The OS experiments depend on that image’s library paths, unprivileged namespaces and seccomp user notification. The optional Codex diagnostic needs the Codex CLI.
 
 ```bash
+uv sync --locked
+source .venv/bin/activate
 npm install --prefix .airsign/cli --no-audit --no-fund @anthropic-ai/claude-code@2.1.358
 export PATH="$PWD/.airsign/cli/node_modules/.bin:$PATH"
 python3 -m phase0.fixture
 python3 -m phase0.network review
 ```
+
+Use the activated environment in each terminal. The Linux trials share the installed runtime’s Bubblewrap settings and socket filter. Run `airsign test-fixture` to check the fixed worker and child independently.
 
 The review demo displays a proposed edit after the CLI stops. Type `APPLY` exactly and press Enter within 60 seconds to change the temporary original. Any other line, a disconnect before the newline, an input error or a timeout leaves the original unchanged. Use a dedicated terminal or pipe. A preloaded approval line also works, so this experiment cannot establish the identity or presence of a human reviewer. The fixture is removed after the run.
 

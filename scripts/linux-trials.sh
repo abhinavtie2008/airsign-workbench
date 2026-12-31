@@ -37,6 +37,8 @@ bwrap --unshare-user --unshare-pid --unshare-ipc --unshare-uts \
   --disable-userns --cap-drop ALL --ro-bind /usr /usr --symlink usr/lib /lib \
   --symlink usr/lib64 /lib64 --proc /proc -- /usr/bin/true
 
+.venv/bin/airsign test-fixture
+
 status=0
 .venv/bin/python -m phase0.readiness || status=$?
 cp .airsign/readiness/Readiness.md .airsign/readiness/Readiness.json /out/

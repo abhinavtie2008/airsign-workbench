@@ -135,6 +135,21 @@ Replay shows the choice and fingerprint under `review`. The workspace edit resul
 
 A receipt cannot authorize a future write. Use a fresh session after an interruption and inspect the trusted state directory for leftover copies after a forced kill.
 
+## Check the isolated test runner
+
+Run `airsign test-fixture` on the [reference Linux host](docs/Phase-0.md). The command accepts no project path, command line or test file. It runs two built-in whitespace checks. Each gets a separate Bubblewrap environment with a read-only Python runtime and packaged worker. The worker and its single forked child check for a read-only root, absent host procfs and denied socket creation. The worker waits for that child and reports its exit status.
+
+Expected JSON Lines output follows.
+
+```jsonl
+{"case":"baseline","status":"failed","child_exit":1}
+{"case":"fixed","status":"passed","child_exit":0}
+```
+
+The baseline deliberately preserves the extra spaces. The corrected case collapses them. The CLI exits successfully only for this exact sequence. A negative child status identifies a signal. A missing sandbox, filter error or invalid report produces `unavailable`. Each launch has a 15-second timeout. A timeout or missing report leaves the child outcome unknown. There is no fallback to running the test on the host.
+
+This diagnostic exercises a fixed synthetic example. It does not run reviewed patches, authorize general shell commands, track arbitrary descendants or enable protected mode. It needs the Debian 13 x86-64 runtime paths, Bubblewrap, libseccomp and working user namespaces.
+
 ## Experiments
 
 The [Linux experiments](docs/Phase-0.md) use synthetic repositories and scripted tool requests to explore how a developer can review a coding agent’s proposed changes before they reach the original files. The experiments require separate setup. Use disposable data only.
