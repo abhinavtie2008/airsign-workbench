@@ -202,13 +202,17 @@ def assess(key, env):
         return check(title, "blocked", "Requires " + ", ".join(missing))
     args = ["-m", "phase0." + key]
     if key == "unit":
-        args = ["-m", "unittest", "discover", "-q"]
+        # Successful interruption tests emit diagnostics. Buffer each test
+        # so only the unittest summary reaches the strict trace check.
+        args = ["-m", "unittest", "discover", "-q", "-b"]
     if key == "codex":
         args.append("deny")
     if key in REVIEWS:
         args = ["-m", "phase0.network", "review"]
     code, text = run(
-        [sys.executable, *args], stdin=REVIEWS[key][1] if key in REVIEWS else ""
+        [sys.executable, *args],
+        timeout=300 if key == "unit" else 120,
+        stdin=REVIEWS[key][1] if key in REVIEWS else "",
     )
     if code:
         if "NETLINK_ROUTE" in text and "Operation not permitted" in text:
