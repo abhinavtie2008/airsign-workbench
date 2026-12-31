@@ -1,6 +1,7 @@
 """Loopback-only deterministic tool requests for CLI integration experiments."""
 
 import json
+import ssl
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -206,6 +207,10 @@ def provider(repo, case, *, denials=None, tls=None, api_key=None):
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
         scheme = "http"
         if tls is not None:
+            if hasattr(tls, "minimum_version"):
+                tls.minimum_version = ssl.TLSVersion.TLSv1_2
+            else:
+                tls.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
             server.socket = tls.wrap_socket(server.socket, server_side=True)
             scheme = "https"
         worker = threading.Thread(
