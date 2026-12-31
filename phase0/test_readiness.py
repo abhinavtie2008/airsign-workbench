@@ -103,7 +103,15 @@ class ReadinessTests(unittest.TestCase):
     def test_gate_requires_exact_denial_and_disconnect_traces(self):
         text = (r.ROOT / "docs/gate-trial.txt").read_text()
         self.assertEqual(r.trace("gate", text)["status"], "pass")
-        for name in ("deny-edit", "deny-process", "disconnect", "reject", "approve"):
+        for name in (
+            "deny-edit",
+            "deny-process",
+            "mixed-read-first",
+            "mixed-process-first",
+            "disconnect",
+            "reject",
+            "approve",
+        ):
             with self.subTest(name=name):
                 bad = text.replace("PASS " + name + " |", "PASS deny |")
                 self.assertEqual(r.trace("gate", bad)["status"], "failed")

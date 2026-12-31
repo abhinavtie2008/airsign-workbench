@@ -22,7 +22,7 @@ from airsign.registry import registry
 from . import effects, handoff, https, signed
 from .fixture import NEW, OLD, PROTECTED, SOURCE, fixture, verify
 from .integration import Scenario
-from .provider import claude_events
+from .provider import MIXED, claude_events
 from .reconcile import reconcile
 from .restricted import inspect, project
 from .review import TIMEOUT, read_decision
@@ -68,6 +68,7 @@ class Gate:
             "gated": [("read", SOURCE), ("edit", SOURCE)],
             "combined": [("read", PROTECTED)],
             "process": [("unsupported", "")],
+            **{name: [("unsupported", "")] for name in MIXED},
         }[profile]
         self.recorded = audit is not None
         self.audit = audit or Roster(case.original, case.state / "gate-history")
@@ -232,7 +233,7 @@ class Gate:
                 or decision.rule_id != "operation.unsupported"
             ):
                 return "check_failed"
-            return "policy_denied"
+            return "mixed_tools" if self.profile in MIXED else "policy_denied"
         if decision.outcome == "deny" or path != SOURCE:
             return "policy_denied"
         self.channel.settimeout(self.timeout)
@@ -382,7 +383,11 @@ def trial(mode, audit=None):
         case = Scenario(original, work, Path(tmp), read_only=mode == "deny-edit")
         local, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
         with local, peer, ThreadPoolExecutor(max_workers=1) as pool:
-            profile = {"deny": "combined", "deny-process": "process"}.get(mode, "gated")
+            profile = (
+                mode
+                if mode in MIXED
+                else {"deny": "combined", "deny-process": "process"}.get(mode, "gated")
+            )
             gate = Gate(
                 case,
                 local,
@@ -420,7 +425,7 @@ def trial(mode, audit=None):
             raise RuntimeError("Unexpected reconciled outcomes")
         expected = ["deny"] if profile != "gated" else ["allow", "review"]
         timeline = case.timeline()
-        if mode == "deny-process" and (
+        if (mode == "deny-process" or mode in MIXED) and (
             len(timeline) != 1
             or timeline[0]["operation"] != "unsupported"
             or timeline[0]["rule_id"] != "operation.unsupported"
@@ -461,6 +466,7 @@ def trial(mode, audit=None):
                 "deny": "policy_denied",
                 "deny-edit": "policy_denied",
                 "deny-process": "policy_denied",
+                **dict.fromkeys(MIXED, "mixed_tools"),
                 "reject": "rejected",
                 "disconnect": "disconnected",
             }.get(mode, mode)
@@ -497,6 +503,7 @@ if __name__ == "__main__":
             "deny",
             "deny-edit",
             "deny-process",
+            *MIXED,
             "reject",
             "disconnect",
             "approve",

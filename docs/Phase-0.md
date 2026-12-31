@@ -169,7 +169,7 @@ The integration harness uses disposable keys and automatically signs synthetic p
 
 ### Withhold a scripted tool request before execution
 
-After the HTTPS and CLI setup, run the six scenarios with the local Claude Code CLI.
+After the HTTPS and CLI setup, run the eight scenarios with the local Claude Code CLI.
 
 ```bash
 uv run --locked --offline python -m phase0.gate
@@ -188,15 +188,19 @@ The service trusts the broker's observations. It cannot authenticate arbitrary c
 | Protected read | None | Unchanged |
 | Edit denied by read-only mandate | Allowed read only | Unchanged |
 | Unsupported Bash request | None | Unchanged |
+| Listed read followed by Bash in one response | None | Unchanged |
+| Bash followed by a listed read in one response | None | Unchanged |
 | Edit rejected | Allowed read only | Unchanged |
 | Reviewer disconnected | Allowed read only | Unchanged |
 | Edit approved | Allowed read and one edit | Fixed patch |
 
-The readiness assessment requires the complete six-scenario trace. In `deny-edit`, the controller acknowledges only the permitted read and disconnects. The scripted provider proposes the same edit as in the approval case. The test requires the policy rule `scope.unlisted`, a `policy_denied` audit reason, an HTTP refusal and no edit result. A disconnected reviewer alone cannot satisfy this check. The separate disconnect case tests loss during a reviewable edit.
+The readiness assessment requires the complete eight-scenario trace. In `deny-edit`, the controller acknowledges only the permitted read and disconnects. The scripted provider proposes the same edit as in the approval case. The test requires the policy rule `scope.unlisted`, a `policy_denied` audit reason, an HTTP refusal and no edit result. A disconnected reviewer alone cannot satisfy this check. The separate disconnect case tests loss during a reviewable edit.
 
 In `deny-process`, the local provider proposes one fixed Bash tool call. The broker recognizes the exact scripted response and sends its digest to the decision service. The policy must return `operation.unsupported`. The trial requires HTTP 403, zero tool results, a single blocked event and unchanged original and scratch files. A changed response is withheld as unexpected. The command text stays out of the receipts and history.
 
 This tests refusal before delivery, with the CLI still restricted to Read and Edit. It does not intercept arbitrary shell commands, monitor other processes or enable a command runner. Use `history --recent --attention` under `phase0.signed` to locate the recorded refusal.
+
+In `mixed-read-first` and `mixed-process-first`, a single response contains two tool blocks with distinct IDs. The broker buffers the whole response. Both known combinations produce one unsupported decision, one `mixed_tools` refusal and zero tool deliveries. The listed read never receives a separate authorization. A mixed response substituted for an expected single read instead fails the exact frame check as `unexpected_response`. These tests cover two fixed responses. They do not enable arbitrary tool batches or parallel execution.
 
 The original stays unchanged in every case. The automated reviewer uses a local socket pair. This test exercises a pause with scripted decisions and disposable credentials. It does not ask a human, support arbitrary provider responses or apply changes to a real project. An action already released cannot be recalled. The gate is specific to this trial. The other broker trials remain separate baselines.
 
@@ -204,7 +208,7 @@ Run `uv run --locked --offline python -m unittest phase0.test_gate` for offline 
 
 ### Keep the scripted gate history
 
-Use the same workspace and OS account for both commands. The first command runs all six scenarios with disposable reviewer keys. The second reads the private local review history, including earlier signed reviews.
+Use the same workspace and OS account for both commands. The first command runs all eight scenarios with disposable reviewer keys. The second reads the private local review history, including earlier signed reviews.
 
 ```bash
 uv run --locked --offline python -m phase0.gate --record
@@ -233,7 +237,7 @@ After each matching tool report the controller compares the expected directory e
 
 The inspector reads files directly without running project code. It rejects links and checks that the original Git directory is present, but does not inspect Git internals or compare permissions. These observations describe the files at inspection time. They cannot prove who made a change, detect a write that was reverted before inspection or establish that a read occurred. The separate end-of-trial fixture tests still run after the CLI exits.
 
-Run the gate with `--record` and inspect history as above. Six successful trial scenarios produce 25 events in total, including four unchanged observations and one matched edit. Existing history is retained without retroactive observations.
+Run the gate with `--record` and inspect history as above. Eight successful trial scenarios produce 27 events in total, including four unchanged observations and one matched edit. Existing history is retained without retroactive observations.
 
 ### Review an edit before the agent receives it
 
@@ -266,6 +270,7 @@ For a recorded trial, find the last event for the action ID in review history. A
 | `unavailable` | The controller could not present or complete the review. |
 | `invalid_authorization` | The response failed the signature or liveness check. |
 | `enrollment_changed` | The reviewer enrollment changed before release. |
+| `mixed_tools` | The response combined a listed read with an unsupported process. The gate withheld both. |
 | `policy_denied` | The policy result did not permit the requested step. |
 | `session_expired` | The session was outside its time window. |
 | `unexpected_response` | The response differed from the scripted frame. |

@@ -10,6 +10,7 @@ ACTIONS = {
 
 REASONS = {
     "unexpected_response": "The response differed from the expected script.",
+    "mixed_tools": "A read and an unsupported process request arrived together. Both were withheld.",
     "policy_denied": "The policy did not permit this step.",
     "check_failed": "A required check failed.",
     "disconnected": "Review input or the controller connection closed.",

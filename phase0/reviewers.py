@@ -177,6 +177,7 @@ class Roster:
             if block_reason not in {
                 "unexpected_response",
                 "policy_denied",
+                "mixed_tools",
                 "check_failed",
                 "disconnected",
                 "timeout",
@@ -190,6 +191,8 @@ class Roster:
                 raise ValueError("Invalid block reason")
         elif block_reason is not None:
             raise ValueError("Unexpected block reason")
+        if block_reason == "mixed_tools" and operation != "unsupported":
+            raise ValueError("Invalid mixed response evidence")
         if operation == "unsupported" and event != "gate_blocked":
             raise ValueError("Unsupported tools cannot be released")
         if operation not in {
