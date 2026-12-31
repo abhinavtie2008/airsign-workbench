@@ -12,12 +12,15 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from uuid import UUID
 
 from . import combined, https, recovery
 from .fixture import MANDATE, SOURCE, verify
+from .reconcile import recorded_sessions
 from .restricted import inspect, promote
 from .review import TIMEOUT, read_decision
 from .reviewers import EnrollmentChanged, Roster
+from .summary import describe, recent_entry
 
 NAMESPACE = "airsign-fixture-approval-v1"
 LIMIT = 4096
@@ -301,7 +304,35 @@ def main():
     )
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("list")
-    commands.add_parser("history")
+    history = commands.add_parser("history", allow_abbrev=False)
+    selection = history.add_mutually_exclusive_group()
+    selection.add_argument(
+        "--recent",
+        nargs="?",
+        type=int,
+        const=10,
+        metavar="N",
+        help="List recent actions (default 10, range 1 to 50)",
+    )
+    selection.add_argument(
+        "--action",
+        metavar="ID",
+        help="Show only this full action UUID or signed request ID",
+    )
+    history.add_argument(
+        "--attention",
+        action="store_true",
+        help="Only show blocked, failed or uncertain actions (requires --recent)",
+    )
+    history.add_argument(
+        "--summary",
+        action="store_true",
+        help="Explain one recorded action in plain language (requires --action)",
+    )
+    handoffs = commands.add_parser(
+        "handoffs", help="Inspect recorded gate sessions without resuming them"
+    )
+    handoffs.add_argument("--session", type=UUID, help="Only show this session UUID")
     commands.add_parser("recover")
     for action in ("enroll", "revoke", "review"):
         command = commands.add_parser(action)
@@ -309,18 +340,61 @@ def main():
         if action == "enroll":
             command.add_argument("public_key", type=Path)
     args = parser.parse_args()
+    if args.command == "history" and args.summary and args.action is None:
+        history.error("--summary requires --action ID")
+    if args.command == "history" and args.attention and args.recent is None:
+        history.error("--attention requires --recent")
     if args.command is None:
         trial()
         return 0
     try:
         state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-        roster = Roster(Path.cwd(), state / "airsign-review-fixture")
+        lookup = args.command == "history" and (
+            args.action is not None or args.recent is not None
+        )
+        roster = Roster(
+            Path.cwd(),
+            state / "airsign-review-fixture",
+            create=not lookup and args.command != "handoffs",
+        )
+        if args.command == "handoffs":
+            reports = recorded_sessions(roster, args.session)
+            if not reports:
+                print(
+                    "No recorded handoffs in this workspace for this selection.",
+                    file=sys.stderr,
+                )
+                return 1
+            for report in reports:
+                print(json.dumps(report, sort_keys=True))
+            return 0
         if args.command == "recover":
             for result in roster.recover():
                 print(json.dumps(result, sort_keys=True))
             return 0
         if args.command == "history":
-            for event in roster.history():
+            if args.recent is not None:
+                rows = roster.recent(args.recent, attention=args.attention)
+                if not rows:
+                    print(
+                        "No recorded actions need attention in this workspace."
+                        if args.attention
+                        else "No recorded actions in this workspace."
+                    )
+                for row in rows:
+                    print(recent_entry(row))
+                return 0
+            events = roster.history(args.action)
+            if lookup and not events:
+                print(
+                    "No recorded events for this action in this workspace.",
+                    file=sys.stderr,
+                )
+                return 1
+            if args.summary:
+                print(describe(events))
+                return 0
+            for event in events:
                 print(json.dumps(event, sort_keys=True))
             return 0
         if args.command == "review":

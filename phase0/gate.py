@@ -1,28 +1,40 @@
 """Buffer and gate only the exact scripted HTTPS fixture responses."""
 
 import argparse
+import difflib
 import hashlib
 import json
 import os
 import socket
 import sqlite3
+import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from airsign.receipts import replay
 from airsign.registry import registry
 
-from . import effects, https, signed
-from .fixture import PROTECTED, SOURCE, fixture, verify
+from . import effects, handoff, https, signed
+from .fixture import NEW, OLD, PROTECTED, SOURCE, fixture, verify
 from .integration import Scenario
 from .provider import claude_events
+from .reconcile import reconcile
 from .restricted import inspect, project
-from .reviewers import Roster
+from .review import TIMEOUT, read_decision
+from .reviewers import EnrollmentChanged, Roster
+
+REFUSALS = {
+    b"reject": "rejected",
+    b"timeout": "timeout",
+    b"invalid": "invalid",
+    b"unavailable": "unavailable",
+    b"disconnected": "disconnected",
+}
 
 
 def expected_frame(step, profile, original):
@@ -34,22 +46,71 @@ def expected_frame(step, profile, original):
 
 
 class Gate:
-    def __init__(self, case, channel, *, protected=False, timeout=4, audit=None):
+    def __init__(
+        self,
+        case,
+        channel,
+        *,
+        protected=False,
+        timeout=4,
+        audit=None,
+        interactive=False,
+    ):
+        self.service = None
+        self.recovery = None
         self.case = case
         self.channel = channel
-        self.timeout = timeout
+        self.interactive = interactive
+        self.timeout = TIMEOUT + 3 if interactive else timeout
         self.profile = "combined" if protected else "gated"
         self.plan = (
             [("read", PROTECTED)] if protected else [("read", SOURCE), ("edit", SOURCE)]
         )
+        self.recorded = audit is not None
         self.audit = audit or Roster(case.original, case.state / "gate-history")
         self.pending = None
         self.step = 0
         self.closed = False
 
-    def record(self, event):
+    @contextmanager
+    def connected(self):
+        plan = [
+            (
+                operation,
+                path,
+                hashlib.sha256(
+                    expected_frame(step, self.profile, self.case.original)
+                ).hexdigest(),
+            )
+            for step, (operation, path) in enumerate(self.plan)
+        ]
+        try:
+            with handoff.service(
+                self.case, self.audit, plan, recorded=self.recorded
+            ) as client:
+                self.service = client
+                # Keep the closed client attached on exit. Never fall back to the CLI.
+                yield client
+        finally:
+            # Wait for service teardown before reading either store. No retries.
+            self.recovery = reconcile(self.case, self.audit, plan)
+            if self.service is not None and self.service.interrupted:
+                self.closed = True
+                print(
+                    json.dumps({"interrupted_handoff": self.recovery}), file=sys.stderr
+                )
+
+    def record(self, event, reason=None):
+        if self.service is not None and self.operation != "unknown":
+            self.service.record(self.request_id, event, reason, self.grant)
+            return
         self.audit.gate_event(
-            self.request_id, self.digest, self.operation, event, self.grant
+            self.request_id,
+            self.digest,
+            self.operation,
+            event,
+            self.grant,
+            block_reason=reason,
         )
 
     def observe(self, body):
@@ -109,7 +170,7 @@ class Gate:
         self.operation = "unknown"
         self.grant = None
         if data != expected_frame(self.step, self.profile, case.original):
-            self.record("gate_blocked")
+            self.record("gate_blocked", "unexpected_response")
             yield False
             return
         if self.step == len(self.plan):
@@ -117,12 +178,20 @@ class Gate:
             return
         with ExitStack() as locks:
             try:
-                allowed = self.check(data, locks)
+                outcome = self.check(data, locks)
+            except EnrollmentChanged:
+                outcome = "enrollment_changed"
+            except (BrokenPipeError, ConnectionResetError):
+                outcome = "disconnected"
             except Exception:
                 # No exception text or provider bytes in the refusal.
-                allowed = False
+                outcome = "check_failed"
+            allowed = outcome == "authorized"
             try:
-                self.record("gate_authorized" if allowed else "gate_blocked")
+                if allowed:
+                    self.record("gate_authorized")
+                else:
+                    self.record("gate_blocked", outcome)
             except (OSError, sqlite3.Error, ValueError):
                 allowed = False
             if not allowed:
@@ -142,14 +211,24 @@ class Gate:
         case = self.case
         operation, path = self.plan[self.step]
         self.operation = operation
-        decision = case.propose(operation, path)
+        decision = (
+            self.service.propose(self.digest)
+            if self.service is not None
+            else case.propose(operation, path)
+        )
+        if (
+            decision.binding != case.session.binding
+            or decision.agent_instance_id != case.session.agent.instance_id
+            or decision.operation != operation
+        ):
+            return "check_failed"
         self.request_id = decision.action_id
         if decision.outcome == "deny" or path != SOURCE:
-            return False
+            return "policy_denied"
         self.channel.settimeout(self.timeout)
         if operation == "edit":
             if decision.outcome != "review":
-                return False
+                return "policy_denied"
             grant = case.roster.lookup("demo")
             message = json.dumps(
                 {
@@ -162,18 +241,29 @@ class Gate:
                 sort_keys=True,
             ).encode()
             deadline = time.monotonic() + self.timeout
-            self.channel.sendall(message)
-            proof = self.channel.recv(signed.LIMIT + 1)
+            try:
+                self.channel.sendall(message)
+                proof = self.channel.recv(signed.LIMIT + 1)
+            except TimeoutError:
+                return "timeout"
+            if not proof:
+                return "disconnected"
+            if proof in REFUSALS:
+                return REFUSALS[proof]
             if not signed.valid_signature(grant.public, message, proof):
-                return False
+                return "invalid_authorization"
         elif decision.outcome != "allow":
-            return False
+            return "policy_denied"
         else:
             # Automatic liveness acknowledgement, never a human read prompt.
             ping = decision.action_id.bytes
-            self.channel.sendall(ping)
-            if self.channel.recv(17) != ping:
-                return False
+            try:
+                self.channel.sendall(ping)
+                reply = self.channel.recv(17)
+            except TimeoutError:
+                return "timeout"
+            if reply != ping:
+                return "invalid_authorization" if reply else "disconnected"
         # Recheck after waiting, holding both locks through delivery.
         store = locks.enter_context(
             registry(
@@ -185,18 +275,57 @@ class Gate:
         sid = case.session.binding.session_id
         current = store.require_current(sid, decision.binding)
         if current != case.session or replay(store, sid)[-1] != decision:
-            return False
+            return "check_failed"
         if operation == "edit":
             locks.enter_context(case.roster.authorize(grant))
             self.grant = grant
             inspect(case.work)
             if time.monotonic() >= deadline:
-                return False
-        return (
+                return "timeout"
+        if not (
             0
             <= (datetime.now(UTC) - current.recorded_at).total_seconds()
             < current.mandate.limits.max_seconds
+        ):
+            return "session_expired"
+        return "authorized"
+
+
+def prompt(message, fd, original, timeout=TIMEOUT):
+    """Confirm only the single scratch edit represented by this challenge."""
+    challenge = json.loads(message)
+    receipt = challenge["receipt"]
+    if (
+        not os.isatty(fd)
+        or challenge["scope"] != "airsign-scratch-release-v1"
+        or challenge["target"] != SOURCE
+        or receipt["operation"] != "edit"
+        or receipt["outcome"] != "review"
+        or receipt["rule_id"] != "edit.listed"
+        or challenge["response_sha256"]
+        != hashlib.sha256(expected_frame(1, "gated", original)).hexdigest()
+    ):
+        return "unavailable"
+    action = str(UUID(receipt["action_id"]))
+    token = "APPLY " + action[:6].upper()
+    print("\nClaude Code fixture paused before Edit")
+    print("Only the disposable scratch copy can change. The original stays unchanged.")
+    print(f"Action {action}  |  Policy edit.listed  |  Review required")
+    print(
+        "".join(
+            difflib.unified_diff(
+                OLD.splitlines(True),
+                NEW.splitlines(True),
+                fromfile="scratch/" + SOURCE,
+                tofile="proposed/" + SOURCE,
+            )
         )
+    )
+    print(f"Type {token} and press Enter within {timeout} seconds to approve.")
+    print("Press Enter to reject. Any other input also rejects.", flush=True)
+    return read_decision(
+        fd, timeout, confirmation=(token + "\n").encode(), distinguish_invalid=True
+    )
 
 
 def reviewer(case, peer, mode):
@@ -210,12 +339,27 @@ def reviewer(case, peer, mode):
         if not message:
             raise RuntimeError("Expected a pending review")
         inspect(case.work)
+        if mode == "manual":
+            try:
+                decision = prompt(message, sys.stdin.fileno(), case.original)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                decision = "unavailable"
+            print("Review", decision, flush=True)
+            if decision != "approved":
+                reply = next(
+                    (key for key, value in REFUSALS.items() if value == decision),
+                    b"unavailable",
+                )
+                peer.sendall(reply)
+                return REFUSALS[reply]
+            mode = "approve"
         if mode == "approve":
             peer.sendall(signed.sign(case.key, message))
         elif mode == "reject":
             peer.sendall(b"reject")
         elif mode != "disconnect":
             raise ValueError("Unknown fixture review")
+        return mode
 
 
 def trial(mode, audit=None):
@@ -225,12 +369,21 @@ def trial(mode, audit=None):
         case = Scenario(original, work, Path(tmp))
         local, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
         with local, peer, ThreadPoolExecutor(max_workers=1) as pool:
-            gate = Gate(case, local, protected=mode == "deny", audit=audit)
+            gate = Gate(
+                case,
+                local,
+                protected=mode == "deny",
+                audit=audit,
+                interactive=mode == "manual",
+            )
+            with gate.connected():
+                if mode != "deny":
+                    future = pool.submit(reviewer, case, peer, mode)
+                result, calls = https.exercise(
+                    original, work, True, "accepted", gate=gate
+                )
             if mode != "deny":
-                future = pool.submit(reviewer, case, peer, mode)
-            result, calls = https.exercise(original, work, True, "accepted", gate=gate)
-            if mode != "deny":
-                future.result()
+                mode = future.result()
         approved = mode == "approve"
         steps = 2 if approved else 0 if mode == "deny" else 1
         if (
@@ -243,6 +396,14 @@ def trial(mode, audit=None):
             or any(c.get("error") for c in calls[1:])
         ):
             raise RuntimeError("Unexpected tool sequence")
+        if gate.recovery is None or gate.recovery["status"] != "recorded":
+            raise RuntimeError("Could not reconcile fixture evidence")
+        outcomes = [row["outcome"] for row in gate.recovery["actions"]]
+        expected_outcomes = ["effect_unchanged", "effect_edit_matched"][:steps]
+        if not approved:
+            expected_outcomes.append("blocked")
+        if outcomes != expected_outcomes:
+            raise RuntimeError("Unexpected reconciled outcomes")
         expected = ["deny"] if mode == "deny" else ["allow", "review"]
         if [item["outcome"] for item in case.timeline()] != expected:
             raise RuntimeError("Unexpected receipt sequence")
@@ -259,9 +420,7 @@ def trial(mode, audit=None):
         inspect(work, changed=approved)
         verify(original)
         ids = {item["action_id"] for item in case.timeline()}
-        rows = [
-            row["event"] for row in gate.audit.history() if row["request_id"] in ids
-        ]
+        rows = [row for row in gate.audit.history() if row["request_id"] in ids]
         expected_events = []
         for effect in ("effect_unchanged", "effect_edit_matched")[:steps]:
             expected_events.extend(
@@ -269,7 +428,14 @@ def trial(mode, audit=None):
             )
         if not approved:
             expected_events.append("gate_blocked")
-        if rows != expected_events:
+            expected_reason = {
+                "deny": "policy_denied",
+                "reject": "rejected",
+                "disconnect": "disconnected",
+            }.get(mode, mode)
+            if not rows or rows[-1]["block_reason"] != expected_reason:
+                raise RuntimeError("Gate reason mismatch")
+        if [row["event"] for row in rows] != expected_events:
             raise RuntimeError("Gate history mismatch")
         print(f"PASS {mode} | tool results {steps} | original unchanged")
 
@@ -279,12 +445,22 @@ if __name__ == "__main__":
     parser.add_argument(
         "--record",
         action="store_true",
-        help="Keep redacted events in signed review history",
+        help="Keep redacted decisions and events in signed review history",
+    )
+    parser.add_argument(
+        "--review",
+        action="store_true",
+        help="Pause one synthetic scratch edit for a terminal decision",
     )
     args = parser.parse_args()
+    if args.review and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        parser.error("--review requires an interactive terminal for input and output")
     history = None
     if args.record:
         state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
         history = Roster(Path.cwd(), state / "airsign-review-fixture")
-    for outcome in ("deny", "reject", "disconnect", "approve"):
-        trial(outcome, history)
+    if args.review:
+        trial("manual", history)
+    else:
+        for outcome in ("deny", "reject", "disconnect", "approve"):
+            trial(outcome, history)

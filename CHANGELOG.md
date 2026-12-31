@@ -11,6 +11,15 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Inspect recorded gate sessions from a fresh process after broker exit (#37).
+- Read-only reconciliation of scripted decisions and audit events after service loss (#35).
+- Session-bound local process for scripted gate decisions and correlated audit events (#33).
+- Filter recent actions for blocked requests, errors and uncertain outcomes (#31).
+- Recent fixture actions with full IDs, UTC times and the latest recorded evidence (#29).
+- Plain-language summaries of recorded fixture actions, including incomplete outcomes (#27).
+- Read-only lookup of a recorded fixture timeline by action or signed request ID (#25).
+- Redacted reasons for withheld scripted actions in review history (#23).
+- Interactive terminal review of one scripted scratch edit before the sandbox receives it (#21).
 - Independent checks of fixture working files after each scripted tool report (#19).
 - Optional persistent audit history for scripted tool decisions, broker delivery and reported results (#17).
 - Scripted HTTPS trial that checks policy and signed review before releasing a tool request (#15).

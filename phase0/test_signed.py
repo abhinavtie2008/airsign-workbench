@@ -35,6 +35,14 @@ class SignedTests(unittest.TestCase):
         self.pending = signed.Pending(self.original, self.work, self.roster, "alice")
         self.signature = signed.sign(self.key, self.pending.message)
 
+    def test_signed_request_timeline(self):
+        request_id = json.loads(self.pending.message)["run"]
+        self.assertTrue(self.pending.apply(self.signature))
+        rows = self.roster.history(request_id)
+        self.assertEqual(
+            [row["event"] for row in rows], ["requested", "approved", "applied"]
+        )
+
     def test_concurrent_single_use(self):
         with ThreadPoolExecutor(max_workers=3) as pool:
             results = list(pool.map(self.pending.apply, [self.signature] * 3))

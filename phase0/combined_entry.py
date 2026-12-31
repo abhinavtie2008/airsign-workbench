@@ -1,6 +1,7 @@
 """Fixed synthetic launcher inside the CLI filesystem namespace."""
 
 import json
+import os
 import runpy
 import subprocess
 import sys
@@ -14,7 +15,11 @@ def main():
     check_files = runpy.run_path("/probe.py")["check_files"]
     check_files(original)
     result = subprocess.run(
-        sys.argv[2:], capture_output=True, text=True, timeout=22, check=False
+        sys.argv[2:],
+        capture_output=True,
+        text=True,
+        timeout=90 if os.environ.get("AIRSIGN_FIXTURE_REVIEW") == "1" else 22,
+        check=False,
     )
     message = json.loads(result.stdout)
     if result.returncode:

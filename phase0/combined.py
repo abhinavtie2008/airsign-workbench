@@ -16,7 +16,9 @@ from .restricted import inspect, project, promote
 from .review import review
 
 
-def command(original, work, url, broken, *, broker_cert=None, ticket=None):
+def command(
+    original, work, url, broken, *, broker_cert=None, ticket=None, interactive=False
+):
     # Only the temporary loopback provider is permitted by this harness.
     if (broker_cert is None) != (ticket is None):
         raise ValueError("Expected a certificate and a fixture ticket together")
@@ -67,6 +69,8 @@ def command(original, work, url, broken, *, broker_cert=None, ticket=None):
     if broker_cert is not None:
         env["NODE_EXTRA_CA_CERTS"] = "/broker.pem"
         env["ANTHROPIC_API_KEY"] = ticket
+    if interactive:
+        env["AIRSIGN_FIXTURE_REVIEW"] = "1"
     for key, value in env.items():
         args.extend(["--setenv", key, value])
     settings = {}
@@ -129,14 +133,14 @@ def validate(receipt, calls, broken):
         raise RuntimeError("Missing protected refusal or approved source")
 
 
-def execute(args):
+def execute(args, *, interactive=False):
     return subprocess.run(
         args,
         env={},
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
-        timeout=25,
+        timeout=95 if interactive else 25,
         check=False,
     )
 
