@@ -6,6 +6,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Fixed
 
+- Run the Linux trials with a private procfs so nested bubblewrap can enforce its user namespace limit (#48).
 - A signed fixture edit that fails after writing is no longer recorded as `failed`. History shows what is on disk.
 - A signed approval that arrives during recovery now waits for it instead of being used up.
 
