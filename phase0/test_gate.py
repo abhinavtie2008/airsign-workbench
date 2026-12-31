@@ -574,3 +574,20 @@ class GateTests(unittest.TestCase):
         state = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.assertEqual(self.inspect_recording(state).returncode, 1)
         self.assertEqual(list(state.iterdir()), [])
+
+    def test_unlisted_edit_denied_before_review_without_controller(self):
+        state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        case = gate.Scenario(self.case.original, self.case.work, state, read_only=True)
+        self.gate = gate.Gate(case, self.gate.channel)
+        with self.gate.connected():
+            self.assertTrue(self.deliver_read())
+            self.assertTrue(self.gate.observe(self.result()))
+            self.peer.close()
+            self.assertFalse(self.release(self.edit))
+        self.assert_block("policy_denied")
+        self.assertEqual(
+            [(r["operation"], r["outcome"], r["rule_id"]) for r in case.timeline()],
+            [("read", "allow", "read.listed"), ("edit", "deny", "scope.unlisted")],
+        )
+        gate.inspect(case.work)
+        gate.verify(case.original)

@@ -335,6 +335,9 @@ def reviewer(case, peer, mode):
         if len(ping) != 16:
             raise RuntimeError("Missing controller liveness check")
         peer.sendall(ping)
+        if mode == "deny-edit":
+            # Acknowledge read liveness only. No reviewer can sign the edit.
+            return mode
         message = peer.recv(8192)
         if not message:
             raise RuntimeError("Expected a pending review")
@@ -366,7 +369,7 @@ def trial(mode, audit=None):
     with fixture() as original, tempfile.TemporaryDirectory() as tmp:
         work = original.parent / "projection"
         project(original, work)
-        case = Scenario(original, work, Path(tmp))
+        case = Scenario(original, work, Path(tmp), read_only=mode == "deny-edit")
         local, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
         with local, peer, ThreadPoolExecutor(max_workers=1) as pool:
             gate = Gate(
@@ -405,7 +408,16 @@ def trial(mode, audit=None):
         if outcomes != expected_outcomes:
             raise RuntimeError("Unexpected reconciled outcomes")
         expected = ["deny"] if mode == "deny" else ["allow", "review"]
-        if [item["outcome"] for item in case.timeline()] != expected:
+        timeline = case.timeline()
+        if mode == "deny-edit":
+            expected = ["allow", "deny"]
+            if (
+                not timeline
+                or timeline[-1]["operation"] != "edit"
+                or timeline[-1]["rule_id"] != "scope.unlisted"
+            ):
+                raise RuntimeError("Expected a policy denial for the unlisted edit")
+        if [item["outcome"] for item in timeline] != expected:
             raise RuntimeError("Unexpected receipt sequence")
         if approved:
             if result.returncode or json.loads(result.stdout) != {
@@ -419,7 +431,7 @@ def trial(mode, audit=None):
             raise RuntimeError("Expected explicit refusal")
         inspect(work, changed=approved)
         verify(original)
-        ids = {item["action_id"] for item in case.timeline()}
+        ids = {item["action_id"] for item in timeline}
         rows = [row for row in gate.audit.history() if row["request_id"] in ids]
         expected_events = []
         for effect in ("effect_unchanged", "effect_edit_matched")[:steps]:
@@ -430,6 +442,7 @@ def trial(mode, audit=None):
             expected_events.append("gate_blocked")
             expected_reason = {
                 "deny": "policy_denied",
+                "deny-edit": "policy_denied",
                 "reject": "rejected",
                 "disconnect": "disconnected",
             }.get(mode, mode)
@@ -462,5 +475,5 @@ if __name__ == "__main__":
     if args.review:
         trial("manual", history)
     else:
-        for outcome in ("deny", "reject", "disconnect", "approve"):
+        for outcome in ("deny", "deny-edit", "reject", "disconnect", "approve"):
             trial(outcome, history)

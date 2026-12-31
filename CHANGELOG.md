@@ -11,6 +11,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Require the five scripted gate scenarios in readiness, including policy denial of an unattended edit (#41).
 - Inspect recorded gate sessions from a fresh process after broker exit (#37).
 - Read-only reconciliation of scripted decisions and audit events after service loss (#35).
 - Session-bound local process for scripted gate decisions and correlated audit events (#33).

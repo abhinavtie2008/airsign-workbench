@@ -23,6 +23,7 @@ PROFILES = {
     "https": ("HTTPS and broker credentials", 4),
     "signed": ("One-use signed review", 6),
     "integration": ("CLI and signed edit", 1),
+    "gate": ("Pre-execution gate", 5),
 }
 REVIEWS = {
     "accept": ("Review with APPLY", "APPLY\n", "approved"),
@@ -120,14 +121,17 @@ def prerequisites(key, env):
             "https",
             "signed",
             "integration",
+            "gate",
             *REVIEWS,
         }
         and env["claude"] != "2.1.358"
     ):
         missing.append("Claude Code 2.1.358")
-    if key in {"signed", "integration"} and not shutil.which("ssh-keygen"):
+    if key in {"signed", "integration", "gate"} and not shutil.which("ssh-keygen"):
         missing.append("OpenSSH ssh-keygen")
-    if key in {"https", "signed", "integration"} and not shutil.which("openssl"):
+    if key in {"https", "signed", "integration", "gate"} and not shutil.which(
+        "openssl"
+    ):
         missing.append("OpenSSL CLI")
     if key == "codex" and env["codex"] in ("missing", "unknown"):
         missing.append("Codex CLI")
@@ -138,6 +142,7 @@ def prerequisites(key, env):
         "https",
         "signed",
         "integration",
+        "gate",
         *REVIEWS,
     }:
         if env["architecture"] != "x86_64":
@@ -147,7 +152,15 @@ def prerequisites(key, env):
                 missing.append(tool)
         if (
             key
-            in ("containment", "network", "https", "signed", "integration", *REVIEWS)
+            in (
+                "containment",
+                "network",
+                "https",
+                "signed",
+                "integration",
+                "gate",
+                *REVIEWS,
+            )
             and not Path("/lib/x86_64-linux-gnu/libseccomp.so.2").is_file()
         ):
             missing.append("libseccomp")
