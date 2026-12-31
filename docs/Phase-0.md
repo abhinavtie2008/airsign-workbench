@@ -203,3 +203,21 @@ After each matching tool report the controller compares the expected directory e
 The inspector reads files directly without running project code. It rejects links and checks that the original Git directory is present, but does not inspect Git internals or compare permissions. These observations describe the files at inspection time. They cannot prove who made a change, detect a write that was reverted before inspection or establish that a read occurred. The separate end-of-trial fixture tests still run after the CLI exits.
 
 Run the gate with `--record` and inspect history as above. Four successful trial scenarios produce 19 events in total, including three unchanged observations and one matched edit. Existing history is retained without retroactive observations.
+
+### Review an edit before the agent receives it
+
+After the Linux HTTPS setup, use a dedicated terminal in the checkout.
+
+```bash
+uv run --locked --offline python -m phase0.gate --review --record
+```
+
+The agent reads the permitted file in its disposable workspace. The broker then holds the scripted edit while the controller displays the action ID, policy rule and exact diff. Check both the target and replacement lines.
+
+- To allow this scratch edit, type the entire displayed phrase, including `APPLY`, the space and the six uppercase hexadecimal characters. Press Enter within 60 seconds.
+- To reject, press Enter without typing anything. An incorrect phrase, incomplete line or timeout also withholds the edit.
+- To inspect the resulting evidence, run `uv run --locked --offline python -m phase0.signed history`. Look for the action ID from the prompt. A blocked edit ends with `gate_blocked`. A completed matching edit ends with `effect_edit_matched`.
+
+The command runs a single interactive trial. Leave off `--record` for temporary history. A passing rejection means the trial confirmed the edit was withheld. Neither choice promotes files to the original. The scratch copy is removed when the trial ends.
+
+Both input and output must be terminals. The confirmation code comes from the current action ID. The controller uses a disposable demo key to sign after confirmation. Terminal access does not authenticate a specific person, and a program controlling the terminal can answer the prompt. The 60-second deadline covers the operator response. The gate allows three additional seconds for signing and checks. Only this interactive trial extends the launcher timeouts. The default scripted matrix remains automated.

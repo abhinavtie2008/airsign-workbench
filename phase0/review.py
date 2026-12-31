@@ -11,9 +11,9 @@ from .fixture import FILES, NEW, SOURCE
 TIMEOUT = 60
 
 
-def read_decision(fd, timeout):
+def read_decision(fd, timeout, *, confirmation=b"APPLY\n"):
     deadline = time.monotonic() + timeout
-    for expected in b"APPLY\n":
+    for expected in confirmation:
         remaining = deadline - time.monotonic()
         if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
             return "timeout"

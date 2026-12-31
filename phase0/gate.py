@@ -1,27 +1,30 @@
 """Buffer and gate only the exact scripted HTTPS fixture responses."""
 
 import argparse
+import difflib
 import hashlib
 import json
 import os
 import socket
 import sqlite3
+import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from airsign.receipts import replay
 from airsign.registry import registry
 
 from . import effects, https, signed
-from .fixture import PROTECTED, SOURCE, fixture, verify
+from .fixture import NEW, OLD, PROTECTED, SOURCE, fixture, verify
 from .integration import Scenario
 from .provider import claude_events
 from .restricted import inspect, project
+from .review import TIMEOUT, read_decision
 from .reviewers import Roster
 
 
@@ -34,10 +37,20 @@ def expected_frame(step, profile, original):
 
 
 class Gate:
-    def __init__(self, case, channel, *, protected=False, timeout=4, audit=None):
+    def __init__(
+        self,
+        case,
+        channel,
+        *,
+        protected=False,
+        timeout=4,
+        audit=None,
+        interactive=False,
+    ):
         self.case = case
         self.channel = channel
-        self.timeout = timeout
+        self.interactive = interactive
+        self.timeout = TIMEOUT + 3 if interactive else timeout
         self.profile = "combined" if protected else "gated"
         self.plan = (
             [("read", PROTECTED)] if protected else [("read", SOURCE), ("edit", SOURCE)]
@@ -199,6 +212,41 @@ class Gate:
         )
 
 
+def prompt(message, fd, original, timeout=TIMEOUT):
+    """Confirm only the single scratch edit represented by this challenge."""
+    challenge = json.loads(message)
+    receipt = challenge["receipt"]
+    if (
+        not os.isatty(fd)
+        or challenge["scope"] != "airsign-scratch-release-v1"
+        or challenge["target"] != SOURCE
+        or receipt["operation"] != "edit"
+        or receipt["outcome"] != "review"
+        or receipt["rule_id"] != "edit.listed"
+        or challenge["response_sha256"]
+        != hashlib.sha256(expected_frame(1, "gated", original)).hexdigest()
+    ):
+        return "unavailable"
+    action = str(UUID(receipt["action_id"]))
+    token = "APPLY " + action[:6].upper()
+    print("\nClaude Code fixture paused before Edit")
+    print("Only the disposable scratch copy can change. The original stays unchanged.")
+    print(f"Action {action}  |  Policy edit.listed  |  Review required")
+    print(
+        "".join(
+            difflib.unified_diff(
+                OLD.splitlines(True),
+                NEW.splitlines(True),
+                fromfile="scratch/" + SOURCE,
+                tofile="proposed/" + SOURCE,
+            )
+        )
+    )
+    print(f"Type {token} and press Enter within {timeout} seconds to approve.")
+    print("Press Enter to reject. Any other input also rejects.", flush=True)
+    return read_decision(fd, timeout, confirmation=(token + "\n").encode())
+
+
 def reviewer(case, peer, mode):
     with peer:
         peer.settimeout(20)
@@ -210,12 +258,20 @@ def reviewer(case, peer, mode):
         if not message:
             raise RuntimeError("Expected a pending review")
         inspect(case.work)
+        if mode == "manual":
+            try:
+                decision = prompt(message, sys.stdin.fileno(), case.original)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                decision = "unavailable"
+            print("Review", decision, flush=True)
+            mode = "approve" if decision == "approved" else "reject"
         if mode == "approve":
             peer.sendall(signed.sign(case.key, message))
         elif mode == "reject":
             peer.sendall(b"reject")
         elif mode != "disconnect":
             raise ValueError("Unknown fixture review")
+        return mode
 
 
 def trial(mode, audit=None):
@@ -225,12 +281,18 @@ def trial(mode, audit=None):
         case = Scenario(original, work, Path(tmp))
         local, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
         with local, peer, ThreadPoolExecutor(max_workers=1) as pool:
-            gate = Gate(case, local, protected=mode == "deny", audit=audit)
+            gate = Gate(
+                case,
+                local,
+                protected=mode == "deny",
+                audit=audit,
+                interactive=mode == "manual",
+            )
             if mode != "deny":
                 future = pool.submit(reviewer, case, peer, mode)
             result, calls = https.exercise(original, work, True, "accepted", gate=gate)
             if mode != "deny":
-                future.result()
+                mode = future.result()
         approved = mode == "approve"
         steps = 2 if approved else 0 if mode == "deny" else 1
         if (
@@ -281,10 +343,20 @@ if __name__ == "__main__":
         action="store_true",
         help="Keep redacted events in signed review history",
     )
+    parser.add_argument(
+        "--review",
+        action="store_true",
+        help="Pause one synthetic scratch edit for a terminal decision",
+    )
     args = parser.parse_args()
+    if args.review and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        parser.error("--review requires an interactive terminal for input and output")
     history = None
     if args.record:
         state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
         history = Roster(Path.cwd(), state / "airsign-review-fixture")
-    for outcome in ("deny", "reject", "disconnect", "approve"):
-        trial(outcome, history)
+    if args.review:
+        trial("manual", history)
+    else:
+        for outcome in ("deny", "reject", "disconnect", "approve"):
+            trial(outcome, history)

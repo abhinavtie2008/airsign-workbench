@@ -171,6 +171,7 @@ def exercise(original, work, broken, case, *, gate=None):
                 local,
                 outcomes,
             ):
+                interactive = gate is not None and gate.interactive
                 args = combined.command(
                     original,
                     work,
@@ -178,8 +179,11 @@ def exercise(original, work, broken, case, *, gate=None):
                     broken,
                     broker_cert=local_dir / "cert.pem",
                     ticket=ticket,
+                    interactive=interactive,
                 )
-                result = combined.execute(network.launch(args, local))
+                result = combined.execute(
+                    network.launch(args, local), interactive=interactive
+                )
     expected = len(calls) if gate is not None else (4 if case == "accepted" else 1)
     if outcomes != [case] * expected:
         raise RuntimeError(f"Unexpected HTTPS outcomes: {outcomes}")
