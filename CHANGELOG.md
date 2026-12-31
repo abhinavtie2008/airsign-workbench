@@ -6,6 +6,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Read-only lookup of a recorded fixture timeline by action or signed request ID (#25).
 - Redacted reasons for withheld scripted actions in review history (#23).
 - Interactive terminal review of one scripted scratch edit before the sandbox receives it (#21).
 - Independent checks of fixture working files after each scripted tool report (#19).

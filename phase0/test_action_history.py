@@ -1,0 +1,104 @@
+"""Read a single recorded timeline without changing the reviewer database."""
+
+import io
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
+
+from . import signed
+from .reviewers import Roster
+
+
+class ActionHistoryTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.workspace = root / "workspace"
+        self.workspace.mkdir()
+        self.state = root / "state #1"
+        self.enterContext(patch.dict(os.environ, XDG_STATE_HOME=str(self.state)))
+        self.enterContext(patch.object(Path, "cwd", return_value=self.workspace))
+        self.roster = Roster(
+            self.workspace, self.state / "airsign-review-fixture", create=False
+        )
+        self.action = str(uuid4())
+
+    def run_history(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            patch("sys.argv", ["signed", "history", *args]),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            try:
+                status = signed.main()
+            except SystemExit as exc:
+                status = exc.code
+        return status, out.getvalue(), err.getvalue()
+
+    def test_missing_state_and_bad_ids_do_not_initialize_history(self):
+        status, out, err = self.run_history("--action", self.action)
+        self.assertEqual((status, out), (1, ""))
+        self.assertTrue(err)
+        for value in ("", self.action[:6], "PRIVATE_SAMPLE", "a" * 49):
+            status, out, err = self.run_history("--action", value)
+            self.assertEqual((status, out), (2, ""))
+            self.assertNotIn("PRIVATE_SAMPLE", err)
+        self.assertFalse(self.state.exists())
+
+    def seed(self):
+        roster = Roster(self.workspace, self.roster.directory)
+        roster.gate_event(self.action, "a" * 64, "edit", "gate_authorized")
+        roster.gate_event(
+            uuid4(), "b" * 64, "read", "gate_blocked", block_reason="timeout"
+        )
+        roster.gate_event(self.action, "a" * 64, "edit", "gate_delivered")
+
+    def test_interleaved_history_preserves_order_and_partial_evidence(self):
+        self.seed()
+        before = self.roster.path.read_bytes()
+        status, out, err = self.run_history("--action", self.action.upper())
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(self.roster.path.read_bytes(), before)
+        rows = [json.loads(line) for line in out.splitlines()]
+        self.assertEqual(
+            [r["event"] for r in rows], ["gate_authorized", "gate_delivered"]
+        )
+        full = [json.loads(line) for line in self.run_history()[1].splitlines()]
+        self.assertEqual(rows, [full[0], full[2]])
+        self.assertEqual(self.roster.history(full[1]["request_id"]), [full[1]])
+        self.assertEqual(full[1]["block_reason"], "timeout")
+
+    def test_foreign_id_is_indistinguishable_from_unknown(self):
+        self.seed()
+        other = self.workspace.parent / "other"
+        other.mkdir()
+        foreign = Roster(other, self.roster.directory)
+        foreign_id = str(uuid4())
+        foreign.gate_event(
+            foreign_id, "c" * 64, "edit", "gate_blocked", block_reason="invalid"
+        )
+        unknown = self.run_history("--action", str(uuid4()))
+        self.assertEqual(unknown[:2], (1, ""))
+        self.assertEqual(self.run_history("--action", foreign_id), unknown)
+
+    def test_legacy_history_without_migration(self):
+        self.seed()
+        with sqlite3.connect(self.roster.path) as db:
+            db.execute("ALTER TABLE review_history DROP COLUMN block_reason")
+        db.close()
+        before = self.roster.path.read_bytes()
+        rows = self.roster.history(self.action)
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(row["block_reason"] is None for row in rows))
+        self.assertEqual(self.roster.path.read_bytes(), before)
+
+    def test_unsafe_state_is_refused(self):
+        self.seed()
+        self.roster.path.chmod(0o644)
+        self.assertEqual(self.run_history("--action", self.action)[:2], (2, ""))

@@ -282,7 +282,12 @@ def main():
     )
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("list")
-    commands.add_parser("history")
+    history = commands.add_parser("history", allow_abbrev=False)
+    history.add_argument(
+        "--action",
+        metavar="ID",
+        help="Show only this full action UUID or signed request ID",
+    )
     commands.add_parser("recover")
     for action in ("enroll", "revoke", "review"):
         command = commands.add_parser(action)
@@ -295,13 +300,21 @@ def main():
         return 0
     try:
         state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-        roster = Roster(Path.cwd(), state / "airsign-review-fixture")
+        lookup = args.command == "history" and args.action is not None
+        roster = Roster(Path.cwd(), state / "airsign-review-fixture", create=not lookup)
         if args.command == "recover":
             for result in roster.recover():
                 print(json.dumps(result, sort_keys=True))
             return 0
         if args.command == "history":
-            for event in roster.history():
+            events = roster.history(args.action)
+            if lookup and not events:
+                print(
+                    "No recorded events for this action in this workspace.",
+                    file=sys.stderr,
+                )
+                return 1
+            for event in events:
                 print(json.dumps(event, sort_keys=True))
             return 0
         if args.command == "review":

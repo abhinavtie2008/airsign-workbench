@@ -7,7 +7,7 @@ import re
 import secrets
 import sqlite3
 import stat
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -48,18 +48,18 @@ class EnrollmentChanged(ValueError):
 
 
 class Roster:
-    def __init__(self, root, directory):
+    def __init__(self, root, directory, *, create=True):
         self.root = root.resolve(strict=True)
         if not self.root.is_dir() or not directory.is_absolute():
             raise ValueError("Expected a workspace and absolute state directory")
         if directory.resolve().is_relative_to(self.root):
             raise ValueError("Keep reviewer state outside the workspace")
         self.directory = directory
-        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if create:
+            self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path = directory / "reviewers.sqlite3"
 
-    @contextmanager
-    def _transaction(self):
+    def _check_directory(self):
         info = self.directory.lstat()
         if (
             not stat.S_ISDIR(info.st_mode)
@@ -67,12 +67,8 @@ class Roster:
             or info.st_mode & 0o077
         ):
             raise ValueError("Reviewer directory must be private and owner-controlled")
-        try:
-            fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            pass
-        else:
-            os.close(fd)
+
+    def _check_database(self):
         info = self.path.lstat()
         if (
             not stat.S_ISREG(info.st_mode)
@@ -81,6 +77,17 @@ class Roster:
             or info.st_mode & 0o077
         ):
             raise ValueError("Unsafe reviewer database")
+
+    @contextmanager
+    def _transaction(self):
+        self._check_directory()
+        try:
+            fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            os.close(fd)
+        self._check_database()
         db = sqlite3.connect(self.path, timeout=3)
         try:
             with db:
@@ -226,19 +233,41 @@ class Roster:
                 ),
             )
 
-    def history(self):
-        with self._transaction() as db:
-            db.row_factory = sqlite3.Row
-            return [
-                dict(row)
-                for row in db.execute(
-                    """
-                SELECT sequence,recorded_at,event,reviewer,fingerprint,enrollment,
-                       request_id,proposal_sha256,action,block_reason
-                FROM review_history WHERE workspace=? ORDER BY sequence""",
-                    (str(self.root),),
-                )
-            ]
+    def history(self, request_id=None):
+        if request_id is None:
+            with self._transaction() as db:
+                return self._history_rows(db)
+        if not re.fullmatch(
+            r"[0-9a-f]{48}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
+            request_id,
+            re.ASCII | re.IGNORECASE,
+        ):
+            raise ValueError("Expected a full action UUID or signed request ID")
+        try:
+            self._check_directory()
+            self._check_database()
+        except FileNotFoundError:
+            return []
+        # Reading a single action must never initialize or migrate reviewer state.
+        with closing(
+            sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=3)
+        ) as db:
+            return self._history_rows(db, request_id.lower())
+
+    def _history_rows(self, db, request_id=None):
+        columns = {row[1] for row in db.execute("PRAGMA table_info(review_history)")}
+        if not columns:
+            return []
+        query = """SELECT sequence,recorded_at,event,reviewer,fingerprint,enrollment,
+                   request_id,proposal_sha256,action,"""
+        query += "block_reason" if "block_reason" in columns else "NULL AS block_reason"
+        query += " FROM review_history WHERE workspace=?"
+        params = [str(self.root)]
+        if request_id is not None:
+            query += " AND request_id=?"
+            params.append(request_id)
+        db.row_factory = sqlite3.Row
+        return [dict(row) for row in db.execute(query + " ORDER BY sequence", params)]
 
     def request(self, grant, request_id, message):
         review = Review(grant, request_id, hashlib.sha256(message).hexdigest())

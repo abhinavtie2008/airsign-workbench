@@ -241,3 +241,17 @@ For a recorded trial, find the last event for the action ID in review history. A
 | `check_failed` | Another required check failed. |
 
 Reasons describe observations at the gate. A controller can report a refusal without proving who entered it. Only fixed labels are stored in this field. If history cannot be written, the gate withholds the action and a reason may be missing.
+
+### Inspect one recorded action
+
+Copy the full UUID next to `Action` in the terminal prompt, or the `request_id` from a history row. In the same workspace and under the same account, replace the example UUID below with that ID.
+
+```sh
+uv run --locked --offline python -m phase0.signed history --action aa99bc00-0000-4000-8000-000000000000
+```
+
+This also accepts the full 48-character hexadecimal run ID of a signed review. The short confirmation code cannot select an action. Omit `--action` to list the workspace history.
+
+The lookup prints one JSON object per recorded event in sequence order. For example, `gate_authorized` followed by `gate_delivered` shows that the gate released the request. Look for a separate tool report and effect check before drawing conclusions about execution. A blocked action may have only one row. The lookup cannot reconstruct missing events or recover temporary trials run without `--record`.
+
+Exit status 0 means matching rows were found. Status 1 means no matching history in this workspace, including when no database exists. Status 2 indicates invalid input or a read error. A filtered lookup opens the database read-only and leaves older schemas unchanged.
