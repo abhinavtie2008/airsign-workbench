@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from airsign.contracts import Limits, Mandate, Scope
 from airsign.receipts import Completion, Proposal, replay
 from airsign.registry import registry
-from airsign.scratch import project_file
+from airsign.scratch import project_files
 
 
 def check(root: Path) -> None:
@@ -17,39 +17,49 @@ def check(root: Path) -> None:
     target = workspace / "example.txt"
     target.write_bytes(b"disposable")
     (workspace / "excluded.txt").write_bytes(b"excluded")
+    other = workspace / "src" / "second.txt"
+    other.parent.mkdir()
+    other.write_bytes(b"second")
+    paths = (target.name, "src/second.txt")
     owner = f"uid:{os.getuid()}"
     mandate = Mandate(
         objective="Read the sample once",
-        scope=Scope(read=(target.name,), exclude=("excluded.txt",)),
-        limits=Limits(max_actions=1, max_seconds=60),
+        scope=Scope(read=paths, exclude=("excluded.txt",)),
+        limits=Limits(max_actions=2, max_seconds=60),
         success_criteria=("Sample unchanged",),
     )
     with registry(database, workspace, owner, register=True) as store:
         session = store.start("local", "wheel", mandate)
-    with project_file(session, database, workspace, target.name) as scratch:
+    with project_files(session, database, workspace, paths) as scratch:
         copy = scratch.directory / target.name
         if (
-            list(scratch.directory.iterdir()) != [copy]
+            set(scratch.directory.rglob("*"))
+            != {copy, scratch.directory / "src", scratch.directory / paths[1]}
+            or (scratch.directory / paths[1]).read_bytes() != b"second"
             or copy.read_bytes() != b"disposable"
         ):
             raise ValueError("Unexpected projection")
         copy.write_bytes(b"scratch only")
-        if target.read_bytes() != b"disposable":
+        (scratch.directory / paths[1]).unlink()
+        scratch.verify_current()
+        if target.read_bytes() != b"disposable" or other.read_bytes() != b"second":
             raise ValueError("Original changed")
     with registry(database, workspace, owner) as store:
-        first, last = replay(store, session.binding.session_id)
-    if (
-        scratch.directory.exists()
-        or not isinstance(first, Proposal)
-        or first.outcome != "allow"
-        or first.action_id != scratch.action_id
-        or not isinstance(last, Completion)
-        or last.result != "succeeded"
-    ):
-        raise ValueError("Unexpected cleanup or receipt history")
-    print(
-        "Session copy verified. Original unchanged, scratch removed and result replayed."
-    )
+        events = replay(store, session.binding.session_id)
+    if scratch.directory.exists() or len(events) != 4 or len(scratch.files) != 2:
+        raise ValueError("Unexpected cleanup or receipt count")
+    for i, item in enumerate(scratch.files):
+        first, last = events[2 * i : 2 * i + 2]
+        if (
+            not isinstance(first, Proposal)
+            or first.outcome != "allow"
+            or first.action_id != item.action_id
+            or not isinstance(last, Completion)
+            or last.action_id != item.action_id
+            or last.result != "succeeded"
+        ):
+            raise ValueError("Unexpected receipt history")
+    print("Both originals unchanged, scratch removed and results replayed.")
 
 
 if __name__ == "__main__":

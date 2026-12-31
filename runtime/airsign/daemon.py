@@ -20,7 +20,7 @@ from pydantic import Field
 
 from .contracts import Record, Session
 from .policy import Request
-from .receipts import Proposal, propose, replay
+from .receipts import Completion, Proposal, propose, replay
 from .registry import registry
 
 
@@ -139,10 +139,11 @@ def _serve(
     plan: tuple[Step, ...],
     journal: Journal,
     enrollment: str | None,
+    paired_reads: bool = False,
 ) -> None:
     with channel:
         try:
-            prior: list[Proposal] = []
+            prior: list[Proposal | Completion] = []
             for step in plan:
                 if receive(channel) != b"propose:" + step.digest.encode():
                     return
@@ -162,6 +163,18 @@ def _serve(
                 if not _observe(channel, decision, step, journal, enrollment):
                     return
                 prior.append(decision)
+                if paired_reads:
+                    with registry(database, root, f"uid:{os.getuid()}") as store:
+                        history = replay(store, sid)
+                    result = history[-1]
+                    if (
+                        history[:-1] != prior
+                        or not isinstance(result, Completion)
+                        or result.action_id != decision.action_id
+                        or result.result != "succeeded"
+                    ):
+                        return
+                    prior.append(result)
         except (OSError, ValueError, sqlite3.Error):
             # Never retry an uncertain write or return exception text over the wire.
             return
@@ -188,24 +201,33 @@ def delivery_guard(
             not in {("read", "allow"), ("edit", "review")}
         ):
             raise ValueError("No matching pending decision")
-        started = store.get(sid, 1).recorded_at
-        if (
-            not 0
-            <= (datetime.now(UTC) - started).total_seconds()
-            < current.mandate.limits.max_seconds
-        ):
-            raise TimeoutError("Expired session")
+        require_active(session, store.get(sid, 1).recorded_at)
         yield
+
+
+def require_active(session: Session, started: datetime) -> None:
+    if (
+        not 0
+        <= (datetime.now(UTC) - started).total_seconds()
+        < session.mandate.limits.max_seconds
+    ):
+        raise TimeoutError("Expired session")
 
 
 class Client:
     def __init__(
-        self, channel: socket.socket, session: Session, plan: tuple[Step, ...]
+        self,
+        channel: socket.socket,
+        session: Session,
+        plan: tuple[Step, ...],
+        *,
+        paired_reads: bool = False,
     ):
         self.channel = channel
         self.session = session
         self.plan = plan
         self.index = 0
+        self.stride = 2 if paired_reads else 1
         self.interrupted = False
 
     def _stop(self) -> None:
@@ -231,7 +253,7 @@ class Client:
                 decision.binding != self.session.binding
                 or decision.agent_instance_id != self.session.agent.instance_id
                 or decision.operation != self.plan[self.index].operation
-                or decision.sequence != self.index + 1
+                or decision.sequence != self.index * self.stride + 1
             ):
                 raise ValueError("Unmatched decision")
             self.index += 1
@@ -255,19 +277,31 @@ def service(
     journal: Journal,
     *,
     enrollment: str | None = None,
+    paired_reads: bool = False,
 ) -> Iterator[Client]:
     """Spawn a private daemon for a trusted adapter and a fresh session."""
+    if paired_reads and any(step.operation != "read" for step in plan):
+        raise ValueError("Expected read-only plan")
     local, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
     with local, peer:
         local.settimeout(8)
         process = multiprocessing.get_context("spawn").Process(
             target=_serve,
-            args=(peer, session, database, root, plan, journal, enrollment),
+            args=(
+                peer,
+                session,
+                database,
+                root,
+                plan,
+                journal,
+                enrollment,
+                paired_reads,
+            ),
         )
         process.start()
         peer.close()
         try:
-            client = Client(local, session, plan)
+            client = Client(local, session, plan, paired_reads=paired_reads)
             yield client
         finally:
             local.close()

@@ -84,11 +84,23 @@ The packaged `airsign.daemon` module accepts an ordered plan from a trusted loca
 
 A failed exchange stops the adapter. A missing acknowledgment can mean that a write committed before the connection broke. Inspect history instead of retrying. The daemon has no listening port, provider credentials or agent launcher. The scripted broker and its separate evidence store remain experimental.
 
-### Single-file scratch copy
+### Disposable scratch files
 
-The trusted controller can use `airsign.scratch.project_file` with a fresh session, an external registry database, the canonical workspace root and one exact relative name. This Linux experiment uses disposable files only. A read grant is required even for a file listed for edit review. The daemon records a decision before the controller opens the source. Denied reads are skipped. An unreadable or unstable source produces a failed read. A lost acknowledgment can leave incomplete evidence, so do not retry a used session.
+On Linux the trusted controller can call `airsign.scratch.project_files` with a fresh session, an external registry database, the canonical workspace root and a tuple of 1–32 distinct, exact relative paths. Use `project_file` for a single name. Each file requires its own read grant and consumes one action, even when listed for edit review.
 
-The controller opens each path component without following links. It accepts one regular file of at most 1 MiB with a single hard link, checks its identity and bytes during copying and yields the copy only after the result is recorded. The private directory is created beside the registry and removed on context exit. The original content digest stays in memory for future comparisons. The read receipt describes the copy operation only. Later scratch changes are never approved or written back.
+```python
+from airsign.scratch import project_files
+
+with project_files(session, database, root, ("src/app.py", "tests/test_app.py")) as batch:
+    # Only these copies are available in batch.directory.
+    batch.verify_current()  # Raises if the session or original metadata is stale.
+```
+
+The daemon records a decision before the controller opens each source. Denials produce a skipped read and unsafe or unstable inputs produce a failed read. Earlier successful reads remain in the history. No partial directory is returned. A lost acknowledgment may leave incomplete evidence, so discard the session after interruption.
+
+The controller walks each component without following links and accepts only regular files up to 1 MiB with one hard link. It checks the copied bytes and keeps each original digest and file version in memory. Before yielding, it checks every result, the session and original metadata again. Later calls to `verify_current()` compare device, inode, size, change time and link count without rereading file contents. This is a point-in-time check. It cannot guarantee an atomic snapshot or authorize a write.
+
+The private directory sits beside the registry and is removed on context exit. Changes to copies are never written back. See [the wheel check](scripts/check_adapter.py) for a complete example.
 
 Use a trusted state directory and a stable local filesystem with procfs. The controller does not isolate arbitrary processes, prevent concurrent edits after the check, police mount points or clean up after a forced process kill. No Git metadata is copied and no agent is launched.
 

@@ -22,11 +22,12 @@ def session(tmp_path: Path) -> Session:
     root = tmp_path / "project"
     (root / "src").mkdir(parents=True)
     (root / NAME).write_bytes(DATA)
+    (root / "second").write_bytes(b"two")
     (root / "excluded").write_bytes(b"excluded")
     mandate = Mandate(
         objective="Exercise one read",
         scope=Scope(
-            read=(NAME, ".env", ".git/config"),
+            read=(NAME, "second", "third", ".env", ".git/config"),
             edit_with_review=("edit-only",),
             exclude=("excluded",),
         ),
@@ -213,3 +214,113 @@ def test_disconnect_before_read_never_exposes_copy(
     events = history(tmp_path, session)
     assert len(events) == 1 and isinstance(events[0], Proposal)
     assert not list(tmp_path.glob("airsign-copy-*"))
+
+
+def test_batch_is_independent_and_ordered(tmp_path: Path, session: Session) -> None:
+    root = tmp_path / "project"
+    paths = (NAME, "second")
+    with scratch.project_files(session, tmp_path / "db", root, paths) as batch:
+        events = history(tmp_path, session)
+        assert len(events) == 4
+        assert {
+            str(p.relative_to(batch.directory))
+            for p in batch.directory.rglob("*")
+            if p.is_file()
+        } == set(paths)
+        assert len({item.action_id for item in batch.files}) == 2
+        for i, item in enumerate(batch.files):
+            assert item.relative == paths[i]
+            decision, result = events[2 * i : 2 * i + 2]
+            assert isinstance(decision, Proposal) and decision.outcome == "allow"
+            assert isinstance(result, Completion) and result.result == "succeeded"
+            assert decision.action_id == result.action_id == item.action_id
+            assert decision.usage.actions_used == i
+            (batch.directory / item.relative).write_bytes(b"edited")
+        batch.verify_current()
+    assert not batch.directory.exists()
+    assert (root / NAME).read_bytes() == DATA and (
+        root / "second"
+    ).read_bytes() == b"two"
+
+
+@pytest.mark.parametrize("paths", [(), (NAME, NAME), tuple(str(i) for i in range(33))])
+def test_invalid_batch_has_no_decisions(
+    tmp_path: Path, session: Session, paths: tuple[str, ...]
+) -> None:
+    with (
+        pytest.raises(ValueError),
+        scratch.project_files(session, tmp_path / "db", tmp_path / "project", paths),
+    ):
+        pytest.fail("invalid set exposed")
+    assert not history(tmp_path, session)
+
+
+@pytest.mark.parametrize(
+    "paths,expected",
+    [
+        ((NAME, "excluded"), "skipped"),
+        ((NAME, "third"), "failed"),
+        ((NAME, "second", "third"), "skipped"),
+    ],
+)
+def test_batch_never_exposes_partial_results(
+    tmp_path: Path, session: Session, paths: tuple[str, ...], expected: str
+) -> None:
+    root = tmp_path / "project"
+    with (
+        pytest.raises(PermissionError if expected == "skipped" else ValueError),
+        scratch.project_files(session, tmp_path / "db", root, paths),
+    ):
+        pytest.fail("partial batch exposed")
+    assert [
+        e.result for e in history(tmp_path, session) if isinstance(e, Completion)
+    ] == ["succeeded"] * (len(paths) - 1) + [expected]
+    assert not list(tmp_path.glob("airsign-copy-*"))
+    assert (root / NAME).read_bytes() == DATA
+
+
+@pytest.mark.parametrize("change", ["edit", "replace", "revision", "missing"])
+def test_batch_rechecks_originals(
+    tmp_path: Path, session: Session, change: str
+) -> None:
+    root = tmp_path / "project"
+    with scratch.project_files(
+        session, tmp_path / "db", root, (NAME, "second")
+    ) as batch:
+        if change == "revision":
+            with registry(tmp_path / "db", root, OWNER) as store:
+                store.revise(
+                    session.binding.session_id, session.binding, session.mandate
+                )
+        elif change == "replace":
+            (root / "new").write_bytes(DATA)
+            (root / "new").replace(root / NAME)
+        elif change == "missing":
+            (root / "second").unlink()
+        else:
+            (root / NAME).write_bytes(b"x" * len(DATA))
+        with pytest.raises((OSError, ValueError)):
+            batch.verify_current()
+
+
+def test_first_source_changes_during_second_read(
+    tmp_path: Path, session: Session
+) -> None:
+    root = tmp_path / "project"
+    copy = scratch._copy
+
+    def change(
+        base: Path, relative: str, directory: Path
+    ) -> tuple[str, tuple[int, ...]]:
+        if relative == "second":
+            (base / NAME).write_bytes(b"external change")
+        return copy(base, relative, directory)
+
+    with (
+        patch.object(scratch, "_copy", side_effect=change),
+        pytest.raises(ValueError, match="Source changed"),
+        scratch.project_files(session, tmp_path / "db", root, (NAME, "second")),
+    ):
+        pytest.fail("stale set exposed")
+    assert not list(tmp_path.glob("airsign-copy-*"))
+    assert (root / NAME).read_bytes() == b"external change"
