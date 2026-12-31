@@ -306,3 +306,24 @@ This shows up to five matching actions in the current workspace, most recently u
 The list includes blocks, refusals, tool errors, file mismatches, missing results and recovery observations. It omits verified scratch edits, checks showing unchanged files and verified signed applications unless a tool reported an error. A recovery observation alone cannot establish who made a change. An intentional policy denial can appear here even when the gate worked as intended.
 
 Use `history --action ID --summary` to inspect a match. This view neither retries actions nor grants approvals. An empty result applies only to recorded activity.
+
+### Interrupted gate handoffs
+
+When the scripted service stops, the broker reads the committed session registry and the action history before temporary state is removed. It matches the pinned workspace, session revision, operation, action ID and expected response digest. Each acknowledgement covers both the action ID and the event. A lost reply stops the exchange. There is no automatic retry, approval or file restoration.
+
+If the broker detects an interrupted exchange or abnormal service exit, it writes an `interrupted_handoff` JSON report to standard error. The report contains fixed status labels and, when available, action IDs, decisions and outcomes.
+
+| Evidence | Meaning |
+| --- | --- |
+| `no_decision` | The session has no recorded decision. |
+| `recorded` | Inspect each action's outcome. This status alone says nothing about success. |
+| `decision_only` | No matching audit row was found. Delivery remains unknown. |
+| `blocked` | The gate recorded a refusal. |
+| `delivery_unknown` | Authorization exists without confirmed delivery. |
+| `delivered_unconfirmed` | Delivery was recorded without a tool report. |
+| `effect_unknown` | A tool report exists without a file check. |
+| `effect_unchanged`, `effect_edit_matched` | A stored check found unchanged files or the expected scratch edit. |
+| `tool_error`, `effect_mismatch`, `effect_unavailable` | A reported error or a failed file check needs inspection. |
+| `stale_session`, `conflict`, `unavailable` | The session changed, records disagree or the evidence could not be read. |
+
+This is a snapshot of recorded observations. It does not inspect files again. The broker must survive long enough to reconcile the two stores. An operating system or broker crash can lose the temporary session. With `--record`, committed audit rows remain available through `phase0.signed history`.

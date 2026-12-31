@@ -6,6 +6,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Read-only reconciliation of scripted decisions and audit events after service loss (#35).
 - Session-bound local process for scripted gate decisions and correlated audit events (#33).
 - Filter recent actions for blocked requests, errors and uncertain outcomes (#31).
 - Recent fixture actions with full IDs, UTC times and the latest recorded evidence (#29).

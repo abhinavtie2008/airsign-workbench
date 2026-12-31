@@ -23,6 +23,7 @@ from . import effects, handoff, https, signed
 from .fixture import NEW, OLD, PROTECTED, SOURCE, fixture, verify
 from .integration import Scenario
 from .provider import claude_events
+from .reconcile import reconcile
 from .restricted import inspect, project
 from .review import TIMEOUT, read_decision
 from .reviewers import EnrollmentChanged, Roster
@@ -56,6 +57,7 @@ class Gate:
         interactive=False,
     ):
         self.service = None
+        self.recovery = None
         self.case = case
         self.channel = channel
         self.interactive = interactive
@@ -81,10 +83,19 @@ class Gate:
             )
             for step, (operation, path) in enumerate(self.plan)
         ]
-        with handoff.service(self.case, self.audit, plan) as client:
-            self.service = client
-            # Keep the closed client attached on exit. Never fall back to the CLI.
-            yield client
+        try:
+            with handoff.service(self.case, self.audit, plan) as client:
+                self.service = client
+                # Keep the closed client attached on exit. Never fall back to the CLI.
+                yield client
+        finally:
+            # Wait for service teardown before reading either store. No retries.
+            self.recovery = reconcile(self.case, self.audit, plan)
+            if self.service is not None and self.service.interrupted:
+                self.closed = True
+                print(
+                    json.dumps({"interrupted_handoff": self.recovery}), file=sys.stderr
+                )
 
     def record(self, event, reason=None):
         if self.service is not None and self.operation != "unknown":
@@ -382,6 +393,14 @@ def trial(mode, audit=None):
             or any(c.get("error") for c in calls[1:])
         ):
             raise RuntimeError("Unexpected tool sequence")
+        if gate.recovery is None or gate.recovery["status"] != "recorded":
+            raise RuntimeError("Could not reconcile fixture evidence")
+        outcomes = [row["outcome"] for row in gate.recovery["actions"]]
+        expected_outcomes = ["effect_unchanged", "effect_edit_matched"][:steps]
+        if not approved:
+            expected_outcomes.append("blocked")
+        if outcomes != expected_outcomes:
+            raise RuntimeError("Unexpected reconciled outcomes")
         expected = ["deny"] if mode == "deny" else ["allow", "review"]
         if [item["outcome"] for item in case.timeline()] != expected:
             raise RuntimeError("Unexpected receipt sequence")

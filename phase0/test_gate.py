@@ -1,15 +1,17 @@
 """Offline checks for withheld responses. No model or network credentials."""
 
+import io
 import json
 import socket
 import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
-from . import gate, signed
+from . import gate, handoff, signed
 from .fixture import NEW, SOURCE, fixture
 from .restricted import project
 
@@ -342,6 +344,10 @@ class GateTests(unittest.TestCase):
             self.assertFalse(self.release(self.edit))
         self.assertEqual(self.events(), ["gate_authorized", "gate_delivered"])
         self.assertEqual(len(self.case.timeline()), 1)
+        assert self.gate.recovery is not None
+        self.assertEqual(
+            self.gate.recovery["actions"][0]["outcome"], "delivered_unconfirmed"
+        )
 
     def test_service_wrong_action_stops_exchange(self):
         with self.gate.connected():
@@ -374,3 +380,104 @@ class GateTests(unittest.TestCase):
             client.exchange(b"PRIVATE_SAMPLE" * 400)
         self.assertEqual(self.case.timeline(), [])
         self.assertEqual(self.events(), [])
+
+    def lose_reply(self):
+        receive = handoff.receive
+
+        def drop(channel):
+            receive(channel)
+            raise ConnectionError("PRIVATE_SAMPLE")
+
+        return patch.object(handoff, "receive", side_effect=drop)
+
+    def test_lost_proposal_reply_recovers_committed_decision(self):
+        log = io.StringIO()
+        with redirect_stderr(log), self.gate.connected(), self.lose_reply():
+            self.assertFalse(self.release(self.read))
+        timeline = self.case.timeline()
+        self.assertEqual(len(timeline), 1)
+        report = json.loads(log.getvalue())["interrupted_handoff"]
+        self.assertEqual(
+            report,
+            {
+                "status": "recorded",
+                "actions": [
+                    {
+                        "action_id": timeline[0]["action_id"],
+                        "decision": "allow",
+                        "outcome": "decision_only",
+                    }
+                ],
+            },
+        )
+        self.assertEqual(self.events(), [])
+        self.assertFalse(self.release(self.read))
+
+    def test_lost_final_ack_recovers_verified_edit_once(self):
+        with self.gate.connected():
+            self.review("approve")
+            (self.case.work / SOURCE).write_text(NEW)
+            receive = handoff.receive
+
+            def lose_last(channel):
+                packet = receive(channel)
+                if packet.endswith(b"effect_edit_matched"):
+                    raise ConnectionError
+                return packet
+
+            with patch.object(handoff, "receive", side_effect=lose_last):
+                self.assertFalse(self.gate.observe(self.result("tool_1")))
+        self.assertFalse(self.release(self.edit))
+        assert self.gate.recovery is not None
+        self.assertEqual(
+            [item["outcome"] for item in self.gate.recovery["actions"]],
+            ["effect_unchanged", "effect_edit_matched"],
+        )
+        self.assertEqual(self.events().count("effect_edit_matched"), 1)
+        self.assertEqual(len(self.case.timeline()), 2)
+
+    def test_stale_ack_cannot_confirm_later_event(self):
+        with self.gate.connected():
+            self.assertTrue(self.deliver_read())
+            with patch.object(
+                handoff,
+                "receive",
+                return_value=self.gate.request_id.bytes + b"gate_authorized",
+            ):
+                self.assertFalse(self.gate.observe(self.result()))
+        self.assertFalse(self.release(self.edit))
+        self.assertNotIn("effect_unchanged", self.events())
+
+    def test_reconciliation_rejects_revised_mandate(self):
+        with self.gate.connected() as client:
+            self.assertTrue(self.deliver_read())
+            self.case.cli(
+                "session",
+                "revise",
+                self.case.sid,
+                str(self.case.mandate),
+                "--project-id",
+                str(self.case.session.binding.project_id),
+                "--expected-revision",
+                "1",
+            )
+            client.channel.close()
+            self.assertFalse(self.gate.observe(self.result()))
+        self.assertEqual(self.gate.recovery, {"status": "stale_session"})
+        self.assertFalse(self.release(self.edit))
+
+    def test_reconciliation_rejects_wrong_evidence_digest(self):
+        with self.gate.connected():
+            self.assertTrue(self.deliver_read())
+            with sqlite3.connect(self.gate.audit.path) as db:
+                db.execute("UPDATE review_history SET proposal_sha256=?", ("b" * 64,))
+            db.close()
+        self.assertEqual(self.gate.recovery, {"status": "conflict"})
+
+    def test_reconciliation_does_not_recreate_missing_registry(self):
+        database = self.case.state / "airsign/registry.sqlite3"
+        with self.gate.connected():
+            self.assertTrue(self.deliver_read())
+            database.unlink()
+        self.assertEqual(self.gate.recovery, {"status": "unavailable"})
+        self.assertFalse(database.exists())

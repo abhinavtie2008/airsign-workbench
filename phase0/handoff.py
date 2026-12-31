@@ -19,6 +19,9 @@ class Observation(Record):
     reason: str | None = None
     enrollment: str | None = None
 
+    def acknowledgement(self):
+        return self.action_id.bytes + self.event.encode()
+
 
 def receive(channel):
     packet = channel.recv(4097)
@@ -76,7 +79,7 @@ def serve(channel, session, database, root, audit, reviewer, plan):
                         grant,
                         block_reason=item.reason,
                     )
-                    channel.sendall(item.action_id.bytes)
+                    channel.sendall(item.acknowledgement())
                     if item.event == "tool_reported_success":
                         reported_success = True
                     if (
@@ -98,12 +101,14 @@ def serve(channel, session, database, root, audit, reviewer, plan):
 class Client:
     def __init__(self, channel):
         self.channel = channel
+        self.interrupted = False
 
     def exchange(self, packet):
         try:
             self.channel.sendall(packet)
             return receive(self.channel)
         except OSError:
+            self.interrupted = True
             self.channel.close()
             raise
 
@@ -119,7 +124,8 @@ class Client:
             reason=reason,
             enrollment=grant.enrollment if grant else None,
         )
-        if self.exchange(item.model_dump_json().encode()) != action_id.bytes:
+        if self.exchange(item.model_dump_json().encode()) != item.acknowledgement():
+            self.interrupted = True
             self.channel.close()
             raise ConnectionError("Fixture service did not confirm the event")
 
@@ -144,11 +150,14 @@ def service(case, audit, plan):
         process.start()
         peer.close()
         try:
-            yield Client(local)
+            client = Client(local)
+            yield client
         finally:
             local.close()
             process.join(2)
             if process.is_alive():
                 process.kill()
                 process.join()
+            if process.exitcode != 0:
+                client.interrupted = True
             process.close()
