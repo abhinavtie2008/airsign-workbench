@@ -15,7 +15,9 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
-from . import gate, handoff, signed
+from airsign import daemon
+
+from . import gate, signed
 from .fixture import NEW, SOURCE, fixture
 from .reconcile import recorded_sessions
 from .restricted import project
@@ -387,13 +389,13 @@ class GateTests(unittest.TestCase):
         self.assertEqual(self.events(), [])
 
     def lose_reply(self):
-        receive = handoff.receive
+        receive = daemon.receive
 
         def drop(channel):
             receive(channel)
             raise ConnectionError("PRIVATE_SAMPLE")
 
-        return patch.object(handoff, "receive", side_effect=drop)
+        return patch.object(daemon, "receive", side_effect=drop)
 
     def test_lost_proposal_reply_recovers_committed_decision(self):
         log = io.StringIO()
@@ -422,7 +424,7 @@ class GateTests(unittest.TestCase):
         with self.gate.connected():
             self.review("approve")
             (self.case.work / SOURCE).write_text(NEW)
-            receive = handoff.receive
+            receive = daemon.receive
 
             def lose_last(channel):
                 packet = receive(channel)
@@ -430,7 +432,7 @@ class GateTests(unittest.TestCase):
                     raise ConnectionError
                 return packet
 
-            with patch.object(handoff, "receive", side_effect=lose_last):
+            with patch.object(daemon, "receive", side_effect=lose_last):
                 self.assertFalse(self.gate.observe(self.result("tool_1")))
         self.assertFalse(self.release(self.edit))
         assert self.gate.recovery is not None
@@ -445,7 +447,7 @@ class GateTests(unittest.TestCase):
         with self.gate.connected():
             self.assertTrue(self.deliver_read())
             with patch.object(
-                handoff,
+                daemon,
                 "receive",
                 return_value=self.gate.request_id.bytes + b"gate_authorized",
             ):

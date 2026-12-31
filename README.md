@@ -76,6 +76,14 @@ An allowed proposal accepts one operator-reported result of `succeeded`, `failed
 
 Replay prints one JSON event per line in session sequence order across revisions. It reads saved decisions without evaluating them again. Receipts include IDs, timestamps, operation category, usage, policy version, risk, outcome and rule ID. They omit target paths, command text, tool output and free-form explanations. Unknown operations appear as `unsupported`. Keep secrets out of CLI arguments, shell history and the separate mandate records. Anyone with write access to the local database can alter its contents.
 
+## Local adapter check
+
+On Linux, run `uv run --locked --offline python scripts/check_adapter.py` after setup. This starts a private decision process for a new simulation session, records a decision before a fixed sample read and checks for its matching result after the process exits. The temporary workspace is deleted. The same check runs against the installed wheel in `bash scripts/check-wheel.sh`.
+
+The packaged `airsign.daemon` module accepts an ordered plan from a trusted local broker. The broker sends a digest for each expected request over an inherited socket. The daemon commits the policy proposal before replying. The broker must hold `delivery_guard` during delivery and verify any review signature independently. A journal supplied by the broker records observations before acknowledgment. The guard holds the registry write lock, so journal callbacks during delivery must use separate storage. Only a successful read with an unchanged file check can advance to another step.
+
+A failed exchange stops the adapter. A missing acknowledgment can mean that a write committed before the connection broke. Inspect history instead of retrying. The daemon has no listening port, provider credentials or agent launcher. The scripted broker and its separate evidence store remain experimental.
+
 ## Experiments
 
 The [Linux experiments](docs/Phase-0.md) use synthetic repositories and scripted tool requests to explore how a developer can review a coding agent’s proposed changes before they reach the original files. The experiments require separate setup. Use disposable data only.
