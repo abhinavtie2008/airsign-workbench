@@ -23,3 +23,6 @@ build/
 /docs/Readiness.*
 *.bundle
 *.zip
+.coverage
+coverage.xml
+htmlcov/

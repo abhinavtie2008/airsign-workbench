@@ -1,0 +1,32 @@
+name: Research or technical investigation
+description: A question to investigate before deciding what to build
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question to investigate
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters
+      description: What decision does the answer unblock?
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options considered
+  - type: textarea
+    id: boundary
+    attributes:
+      label: Effect on permissions, approvals or the sandbox
+      description: Say "none" if none.
+    validations:
+      required: true
+  - type: textarea
+    id: recommendation
+    attributes:
+      label: Recommendation and evidence
+      description: Fill in when the investigation is done. Leave empty when opening the issue.

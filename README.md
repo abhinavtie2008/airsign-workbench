@@ -1,5 +1,8 @@
 # AirSign Workbench
 
+[![CI](https://github.com/abhinavtie2008/airsign-workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/abhinavtie2008/airsign-workbench/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 Give developers a way to see what a coding agent intends to do, control consequential actions before they happen and review the evidence afterwards.
 
 **Phase 1 development · 0.1.0.dev0** · The CLI checks the local environment and records workspace sessions and mandates. Agent execution and protected mode remain disabled. This is a separate project from the AirSign gesture extension.
@@ -78,3 +81,9 @@ Replay prints one JSON event per line in session sequence order across revisions
 The [Linux experiments](docs/Phase-0.md) use synthetic repositories and scripted tool requests to explore how a developer can review a coding agent’s proposed changes before they reach the original files. The experiments require separate setup. Use disposable data only.
 
 The installed package lives in `runtime/airsign/`. The experimental harness lives in `phase0/` and is excluded from the wheel.
+
+## Contributing and license
+
+Start with the [contributor guide](CONTRIBUTING.md). Report vulnerabilities as described in the [security policy](SECURITY.md). Changes are listed in the [changelog](CHANGELOG.md).
+
+Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).

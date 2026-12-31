@@ -3,6 +3,8 @@ name = "airsign-workbench"
 version = "0.1.0.dev0"
 description = "Local controls for AI coding workflows"
 requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 dependencies = ["pydantic>=2.11,<3", "typer>=0.16,<1"]
 classifiers = ["Private :: Do Not Upload"]
 
@@ -29,9 +31,27 @@ target-version = "py312"
 line-length = 88
 
 [tool.ruff.lint]
-select = ["E4","E7","E9","F","I","UP","B"]
+select = ["E4","E7","E9","F","I","UP","B","S","SIM","C4","PIE","RUF"]
+
+# dict() calls are a style choice here.
+ignore = ["C408"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests and harnesses assert and start fixed local programs on purpose.
+"tests/**" = ["S101","S603","S607"]
+"scripts/**" = ["S603","S607"]
+"phase0/**" = ["S101","S108","S603","S606","S607","SIM117"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
 files = ["runtime", "tests", "scripts"]
+
+[tool.coverage.run]
+branch = true
+source = ["airsign"]
+
+[tool.coverage.report]
+# A few points under the measured figure. It must never go down.
+fail_under = 85
+show_missing = true

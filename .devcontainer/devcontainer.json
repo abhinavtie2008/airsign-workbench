@@ -1,0 +1,5 @@
+{
+  "name": "AirSign Workbench",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "postCreateCommand": "pipx install uv==0.13.15 && uv sync --locked"
+}
