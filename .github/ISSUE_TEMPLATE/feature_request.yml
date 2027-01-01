@@ -2,6 +2,11 @@ name: Feature request
 description: Propose new behaviour.
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Search for existing issues first. Report vulnerabilities privately via [SECURITY.md](https://github.com/abhinavtie2008/airsign-workbench/blob/main/SECURITY.md).
+        To take this work, comment on the issue with scope and files before branching or starting. Request assignment and wait for it. Maintainers also comment before self-assigning.
   - type: textarea
     id: problem
     attributes:

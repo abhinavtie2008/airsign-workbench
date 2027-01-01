@@ -7,7 +7,7 @@ Give developers a way to see what a coding agent intends to do, control conseque
 
 **Development build · 0.1.0.dev0** · The CLI records sessions, evaluates proposed actions, reviews disposable edits and runs a fixed Linux test. Agent execution and protected mode remain disabled.
 
-**New contributor?** Start with the [first contribution walkthrough](docs/Start-here.md). Find or open an issue before making any change.
+**New contributor?** Start with the [first contribution walkthrough](docs/Start-here.md). Before branching or starting work, [comment on the issue and confirm assignment](CONTRIBUTING.md#claim-every-task). This includes maintainers.
 
 ## Quick start
 
@@ -164,7 +164,7 @@ Run the [contributor checks](CONTRIBUTING.md) and build the [documentation](docs
 
 CI checks runtime coverage and documentation. Dependabot, pip-audit and CodeQL cover dependencies and code. Supplemental OSV and OpenSSF Scorecard workflows report dependency findings and repository practices. See [service setup](docs/External-Services-Setup.md) for activation and optional coverage sharing.
 
-Use [Discussions](https://github.com/abhinavtie2008/airsign-workbench/discussions) for questions and ideas. Claim work in [Issues](https://github.com/abhinavtie2008/airsign-workbench/issues) before branching.
+Use [Discussions](https://github.com/abhinavtie2008/airsign-workbench/discussions) for questions and ideas. Post your claim comment in [Issues](https://github.com/abhinavtie2008/airsign-workbench/issues) before branching.
 
 ## Contributing and license
 

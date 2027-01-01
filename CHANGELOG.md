@@ -6,6 +6,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Changed
 
+- Require a claim comment before assignment and link it in each PR (#91).
 - Start every contribution with an issue and use the new setup, ownership and architecture guide (#81).
 - The protected-read experiment can now check a single Claude Messages proposal with explicit opt-in. Offline runs use a synthetic response (#55).
 

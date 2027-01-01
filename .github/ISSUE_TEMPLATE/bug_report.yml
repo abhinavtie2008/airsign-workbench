@@ -4,7 +4,9 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: "Security problem? Do not file it here. Follow SECURITY.md instead."
+      value: |
+        Search for existing issues first. Report vulnerabilities privately via [SECURITY.md](https://github.com/abhinavtie2008/airsign-workbench/blob/main/SECURITY.md).
+        To take this work, comment on the issue with scope and files before branching or starting. Request assignment and wait for it. Maintainers also comment before self-assigning.
   - type: textarea
     id: what
     attributes:

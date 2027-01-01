@@ -3,7 +3,8 @@
 <!-- What changes, and why. -->
 
 <!-- Link the existing issue for every PR. Use Closes #123 for completed work or Refs #123 for partial work. -->
-Related issue
+- Issue link and keyword (Refs or Closes)
+- Claim comment permalink (issue comment menu → Copy link)
 
 <!-- List any dependencies and acceptance criteria still open. -->
 

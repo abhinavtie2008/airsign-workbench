@@ -8,15 +8,23 @@ Keep credentials, private code and raw agent transcripts out of issues and pull 
 
 Search [open and closed issues](https://github.com/abhinavtie2008/airsign-workbench/issues?q=is%3Aissue) before starting. Use an existing open issue or [create one](https://github.com/abhinavtie2008/airsign-workbench/issues/new/choose) before branching, including for small fixes, documentation, tooling and work delegated to an agent. Group related edits under one outcome. Follow [private reporting](SECURITY.md) for sensitive problems.
 
+## Claim every task
+
+Before branching or starting work, **everyone, including maintainers, must comment on the issue**. Check comments, assignees and linked PRs first. If someone has claimed it, wait for agreement. For a handoff, record what is done, link any branch or PR and confirm the new owner on the issue. The incoming owner posts their own claim.
+
+> I'd like to add a session listing and check empty results. I expect to edit `runtime/airsign/cli.py` and `tests/test_cli.py`. Please assign this to me.
+
+Request assignment in that comment and wait for a maintainer to assign you. Maintainers working on a task comment first, then self-assign. Keep one primary assignee. A `status:ready` label means the scope is clear, not that the issue is free. For `status:needs-design`, propose a design and wait for agreement before implementation. For `status:blocked`, wait for the dependency to be resolved.
+
 ## Your first contribution
 
 Use the [walkthrough](docs/Start-here.md) for setup, ownership, troubleshooting and the runtime map.
 
 1. Read the [roadmap](docs/Roadmap.md) and pick an open issue, ideally a [good first issue](https://github.com/abhinavtie2008/airsign-workbench/labels/good%20first%20issue).
-2. Comment on the issue to claim it, and wait for the maintainer if someone else already has.
-3. Fork the repository unless you have been added as a collaborator, then branch from `main`.
+2. Follow the [claim and assignment steps](#claim-every-task).
+3. Fork the repository unless you have been added as a collaborator, then branch from current `main`. In a fork clone, run `git remote add upstream https://github.com/abhinavtie2008/airsign-workbench.git` once and fetch with `git fetch upstream`. Branch from `upstream/main`.
 4. Set up and run the checks as described under [Local development](#local-development).
-5. Link the issue in your pull request and list the acceptance checks you completed. On your first PR from a fork, CI starts only after the maintainer approves the run.
+5. Link the issue and your claim comment in your pull request and list the acceptance checks you completed. On your first PR from a fork, CI starts only after the maintainer approves the run.
 
 ## Ground rules
 
