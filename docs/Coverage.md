@@ -1,0 +1,23 @@
+# Tool and network coverage
+
+Start with the environment. An enforced refusal applies only at the named check. **Observed** means a result was recorded. **Partial** means the control covers only some paths. **Outside scope** means there is no such control here. **Unverified** means the evidence does not establish the outcome. Agent execution and protected mode remain disabled.
+
+| Environment and action | Coverage | Where the check happens and what it proves | Evidence and limit |
+| --- | --- | --- | --- |
+| Installed CLI, proposed read or command | Observed | The session records the policy decision. | [Simulation](../README.md#record-and-replay-a-simulation). A denial in history cannot stop an external process. |
+| Packaged Linux scratch read | Enforced | The controller checks a committed grant for each exact path before opening it and rejects unsafe files. | [Projection](../runtime/airsign/scratch.py). Only the selected copies are covered. Metadata checks cannot prove an atomic snapshot. |
+| Installed CLI, reviewed scratch edit | Enforced | The review checks the terminal response, session and file identity before writing the disposable copy with `--apply-scratch`. | [Review tests](../tests/test_review.py). Preview and `--decide` never apply an edit. No workspace write is authorized. |
+| Reference Linux host, fixed tests | Enforced | The runner accepts only two built-in cases and constructs fixed arguments inside Bubblewrap. Missing isolation stops the run. | [Runner](../runtime/airsign/fixture_runner.py). No caller-selected test, project or command. |
+| Fixed test, child status | Observed | The worker waits for its direct child. The parent validates the report. | [Worker](../runtime/airsign/fixture_worker.py) and [tests](../tests/test_fixture_runner.py). A 15-second timeout or missing report leaves child status unknown. No descendant-tree guarantee. |
+| Fixed test, network | Enforced | The Linux sandbox filters socket creation for the worker and its child. | [Sandbox](../runtime/airsign/linux_sandbox.py). This check says nothing about unrelated host programs. |
+| Installed CLI, arbitrary shell commands or external network requests | Outside scope | No system-wide interception point exists. | [Adapter boundary](../README.md#local-adapter-check). A trusted broker must explicitly use the adapter. |
+| Offline Claude Code, hook only | Partial | A working hook denied selected reads and Bash in the fixture. A failed hook exposed the synthetic protected marker. | [Hook baseline](claude-trial.txt). A hook error can let the CLI proceed without a decision. |
+| Offline Claude Code, scripted read, edit and Bash | Enforced | The broker buffers the exact next response, denies protected reads and unsupported commands, and holds a listed edit for signed review. | [Gate cases](gate-trial.txt) and [protocol](Phase-0.md#withhold-a-scripted-tool-request-before-execution). Only the fixed sequence is covered. Released actions cannot be recalled. |
+| Offline Claude Code, file effects | Observed | The experiment compares the original and scratch trees after a tool report. | [Reconciliation](Phase-0.md#compare-reports-with-filesystem-evidence). A later comparison can miss transient writes. |
+| Offline Linux, network requests | Partial | The fixture denies a selected HTTP target. The HTTPS broker checks a local scripted provider connection and rejects invalid identity or credentials. | [HTTP cases](https://github.com/abhinavtie2008/airsign-workbench/blob/main/docs/network-trial.txt) and [HTTPS cases](https-trial.txt). Only these endpoints and synthetic requests were exercised. |
+| Provider streaming | Outside scope | The experimental broker needs a complete buffered response before release. | [HTTPS limits](Phase-0.md#https-provider-experiment). No incremental stream is validated. |
+| Live provider and unsupported adapters | Unverified | No general enforcement result exists. The Codex diagnostic stopped during sandbox startup before testing a tool. | [Versions and host limits](Phase-0.md#adapter-coverage-decision). Other CLIs, versions and live traffic need independent evidence. |
+
+The offline broker supplies predetermined responses to a real CLI. The [optional live check](Phase-0.md#optional-billable-provider-check) concerns one proposed read without a tool executor. It cannot establish end-to-end control of a live agent.
+
+**Missing evidence means unknown.** A broker can lose the acknowledgment after a record commits, or a tool can act before its report arrives. Stop the exchange, inspect the [recorded session](Phase-0.md#inspect-a-recorded-session-after-restart) and reconcile independent evidence. Do not infer success, refusal or safe retry from silence.

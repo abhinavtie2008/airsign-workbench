@@ -154,6 +154,8 @@ This diagnostic exercises a fixed synthetic example. It does not run reviewed pa
 
 ## Experiments
 
+See [tool and network coverage](docs/Coverage.md) for what each check can prevent, what it observes and where evidence ends.
+
 The [Linux experiments](docs/Phase-0.md) use synthetic repositories and scripted tool requests to explore how a developer can review a coding agent’s proposed changes before they reach the original files. The experiments require separate setup. Use disposable data only.
 
 The installed package lives in `runtime/airsign/`. The experimental harness lives in `phase0/` and is excluded from the wheel.
