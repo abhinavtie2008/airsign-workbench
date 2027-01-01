@@ -2,7 +2,10 @@
 
 <!-- What changes, and why. -->
 
-Related issue: <!-- "Closes #123", or "none: small fix" -->
+<!-- Link the existing issue for every PR. Use Closes #123 for completed work or Refs #123 for partial work. -->
+Related issue
+
+<!-- List any dependencies and acceptance criteria still open. -->
 
 ## Type of change
 

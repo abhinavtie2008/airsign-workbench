@@ -4,13 +4,19 @@ Start with a short description of the problem and the expected behaviour. Use a 
 
 Keep credentials, private code and raw agent transcripts out of issues and pull requests. Report sensitive defects to the maintainer privately.
 
+## Every change starts with an issue
+
+Search [open and closed issues](https://github.com/abhinavtie2008/airsign-workbench/issues?q=is%3Aissue) before starting. Use an existing open issue or [create one](https://github.com/abhinavtie2008/airsign-workbench/issues/new/choose) before branching, including for small fixes, documentation, tooling and work delegated to an agent. Group related edits under one outcome. Follow [private reporting](SECURITY.md) for sensitive problems.
+
 ## Your first contribution
+
+Use the [walkthrough](docs/Start-here.md) for setup, ownership, troubleshooting and the runtime map.
 
 1. Read the [roadmap](docs/Roadmap.md) and pick an open issue, ideally a [good first issue](https://github.com/abhinavtie2008/airsign-workbench/labels/good%20first%20issue).
 2. Comment on the issue to claim it, and wait for the maintainer if someone else already has.
 3. Fork the repository unless you have been added as a collaborator, then branch from `main`.
 4. Set up and run the checks as described under [Local development](#local-development).
-5. Open a pull request that says `Closes #123` with your issue number. On your first PR from a fork, CI starts only after the maintainer approves the run.
+5. Link the issue in your pull request and list the acceptance checks you completed. On your first PR from a fork, CI starts only after the maintainer approves the run.
 
 ## Ground rules
 
@@ -36,7 +42,7 @@ Use Linux with Git, OpenSSH (including ssh-keygen), OpenSSL, Python 3.12 and uv 
 ## Branches and pull requests
 
 - Branch from `main`. Name it `feat/…`, `fix/…`, `docs/…` or `chore/…` plus a few words.
-- Open an issue first for anything beyond a small fix.
+- Include the issue number in the branch name. Link partial work with `Refs #123` and reserve `Closes #123` for the last change that meets the acceptance criteria.
 - Fill in the pull request template. Add a line under *Unreleased* in the [changelog](CHANGELOG.md) for anything a user or reviewer would notice. Keep drafts as draft PRs until they are ready.
 - If your work depends on another open PR, target that branch and say so. Retarget to `main` after the parent merges.
 

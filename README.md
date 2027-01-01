@@ -5,14 +5,16 @@
 
 Give developers a way to see what a coding agent intends to do, control consequential actions before they happen and review the evidence afterwards.
 
-**Phase 1 development · 0.1.0.dev0** · The CLI checks the local environment and records workspace sessions and mandates. Agent execution and protected mode remain disabled. This is a separate project from the AirSign gesture extension.
+**Development build · 0.1.0.dev0** · The CLI records sessions, evaluates proposed actions, reviews disposable edits and runs a fixed Linux test. Agent execution and protected mode remain disabled.
+
+**New contributor?** Start with the [first contribution walkthrough](docs/Start-here.md). Find or open an issue before making any change.
 
 ## Quick start
 
-Use Python 3.12, Git and uv 0.13.15 on Linux. Run these commands from the repository root. Initial setup downloads the locked dependencies unless the uv cache is populated.
+Use Python 3.12, Git, OpenSSH (including ssh-keygen), OpenSSL and uv 0.13.15 on Linux. Run these commands from the repository root. Initial setup downloads the locked dependencies unless the uv cache is populated.
 
 ```bash
-uv sync --locked
+bash scripts/bootstrap.sh
 uv run --offline --locked airsign --version
 uv run --offline --locked airsign doctor
 uv run --offline --locked python scripts/check.py

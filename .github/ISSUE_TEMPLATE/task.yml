@@ -1,6 +1,16 @@
 name: Task
 description: A scoped piece of engineering work that a contributor can pick up.
 body:
+  - type: markdown
+    attributes:
+      value: "Search for an existing issue before filing. Claim the task in a comment before starting work. Follow SECURITY.md for private security reports."
+  - type: textarea
+    id: coordination
+    attributes:
+      label: Dependencies and coordination
+      description: List related issues, shared files, required host or decisions needed before coding.
+    validations:
+      required: false
   - type: textarea
     id: goal
     attributes:

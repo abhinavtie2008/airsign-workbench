@@ -20,7 +20,9 @@ Several parts depend on these, so agree the change in an issue before writing it
 
 ## Order
 
-- Issues marked [good first issue](https://github.com/abhinavtie2008/airsign-workbench/labels/good%20first%20issue) stand alone. Start there.
+See [Start here](Start-here.md) for the current queue, shared file conflicts and how to claim an issue.
+
+- Issues marked [good first issue](https://github.com/abhinavtie2008/airsign-workbench/labels/good%20first%20issue) are scoped for newcomers. Check ownership and shared tests before claiming one.
 - #75 builds on the session records (Core) and scratch copies (Sandbox).
 - #70, #73, #75 and #76 need an agreed design before code.
 
