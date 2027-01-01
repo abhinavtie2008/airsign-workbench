@@ -5,7 +5,7 @@ Start in [GitHub Issues](https://github.com/abhinavtie2008/airsign-workbench/iss
 ## Claim one task
 
 1. Check the [ready queue](https://github.com/abhinavtie2008/airsign-workbench/issues?q=is%3Aissue%20is%3Aopen%20label%3Astatus%3Aready) and [starter issues](https://github.com/abhinavtie2008/airsign-workbench/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22). Read comments, linked work and the assignee. Ready describes scope. Someone may already be working on it.
-2. If you have started, link your branch or existing work on its issue. Otherwise comment with your intended outcome and shared files before branching. If another person has claimed it, coordinate first. The maintainer records one primary assignee.
+2. Before branching or working, post a [claim comment](../CONTRIBUTING.md#claim-every-task) naming the outcome and files. Request assignment there and wait for it. Maintainers must also comment before self-assigning. If claimed, agree a handoff on the issue first and confirm one primary assignee. For `status:needs-design`, only propose a design. For `status:blocked`, wait for the dependency.
 3. If nothing fits, use the [issue forms](https://github.com/abhinavtie2008/airsign-workbench/issues/new/choose). Include a verifiable outcome, exclusions, dependencies and required environment. Ask for design agreement before altering shared contracts, authorization or evidence formats.
 
 ## Set up Linux
@@ -60,6 +60,9 @@ The installed package lives in [runtime/airsign](../runtime/airsign/). Keep [pha
 | Host support (#70), streaming (#73), multi-file review (#75), reviewer identity (#76) | Propose the design first. Agree record and file boundaries before implementing #75. |
 | Codex diagnostic (#71) and Claude comparison (#72) | Confirm a suitable disposable Linux host. Coordinate edits to the trial report with #74. |
 | Study plan (#77) | Deliver the plan. Recruitment needs a separate decision. |
+| Coverage (#83, #84) | Agree the coverage table before exposing it in the CLI. Coordinate README edits with #91. |
+| Test execution (#85–#88) | Separate timeout reporting from proposals for test selection, descendants and reviewed edits. |
+| Workspace ownership (#89) and restart tests (#90) | Coordinate daemon tests. Agree ownership before changing the runtime. |
 
 ## Check and submit
 
@@ -75,7 +78,7 @@ The fixture deliberately starts with a failing assertion. The check must subsequ
 - If a sandbox check reports unavailable, compare the host with the [trial requirements](Phase-0.md#setup). Report the missing prerequisite on the issue. Keep sandbox controls enabled.
 - If a fork needs CI approval, request it on the PR. Reviewers should inspect the proposed workflows before allowing a run.
 
-Commit the relevant files, push your branch with `git push -u origin HEAD` and use the [PR template](../.github/pull_request_template.md). Link the issue with `Refs #123` for partial work or `Closes #123` for the final change. Follow the [merge rules](../CONTRIBUTING.md#review-and-merge).
+Commit the relevant files, push your branch with `git push -u origin HEAD` and use the [PR template](../.github/pull_request_template.md). Paste a permalink to your claim comment. Link the issue with `Refs #123` for partial work or `Closes #123` for the final change. Follow the [merge rules](../CONTRIBUTING.md#review-and-merge).
 
 ## Maintainer triage
 

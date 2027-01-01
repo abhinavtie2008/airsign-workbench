@@ -3,7 +3,9 @@ description: A scoped piece of engineering work that a contributor can pick up.
 body:
   - type: markdown
     attributes:
-      value: "Search for an existing issue before filing. Claim the task in a comment before starting work. Follow SECURITY.md for private security reports."
+      value: |
+        Search for existing issues first. Report vulnerabilities privately via [SECURITY.md](https://github.com/abhinavtie2008/airsign-workbench/blob/main/SECURITY.md).
+        To take this work, comment on the issue with scope and files before branching or starting. Request assignment and wait for it. Maintainers also comment before self-assigning.
   - type: textarea
     id: coordination
     attributes:

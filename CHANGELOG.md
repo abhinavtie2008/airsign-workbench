@@ -6,6 +6,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Changed
 
+- Require a claim comment before assignment and link it in each PR (#91).
 - Start every contribution with an issue and use the new setup, ownership and architecture guide (#81).
 - The protected-read experiment can now check a single Claude Messages proposal with explicit opt-in. Offline runs use a synthetic response (#55).
 
@@ -18,6 +19,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Map CLI and offline trial controls to their evidence and limits (#83).
 - Build searchable documentation, report supplemental security findings and prepare release drafts (#92).
 - Run a fixed whitespace test in a read-only Linux sandbox and report the child exit status with `airsign test-fixture` (#63).
 - Add `session review --apply-scratch` for one approved edit to a disposable copy and report verification separately from the skipped workspace write (#61).

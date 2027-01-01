@@ -6,10 +6,10 @@ The work is split into four parts so that people can work side by side. It comes
 
 | Part | Goal | Main files | Issues |
 | --- | --- | --- | --- |
-| [Core](https://github.com/abhinavtie2008/airsign-workbench/labels/area%3Acore) | Sessions, policy, receipts and the CLI are complete and easy to read | `runtime/airsign/` `contracts.py`, `policy.py`, `receipts.py`, `registry.py`, `cli.py`, `workspace_cli.py` | #65, #66, #67 |
-| [Sandbox](https://github.com/abhinavtie2008/airsign-workbench/labels/area%3Asandbox) | Disposable execution is isolated, cleans up and says what a host lacks | `runtime/airsign/` `linux_sandbox.py`, `fixture_runner.py`, `fixture_worker.py`, `scratch.py`. `phase0/` containment, combined and network experiments | #68, #69, #70 |
-| [Adapter](https://github.com/abhinavtie2008/airsign-workbench/labels/area%3Aadapter) | We know what a real agent does and which paths the gate covers | `runtime/airsign/daemon.py`. `phase0/` gate, handoff, provider, HTTPS and agent experiments | #71, #72, #73 |
-| [Review](https://github.com/abhinavtie2008/airsign-workbench/labels/area%3Areview) | A person can decide, and later see what happened | `runtime/airsign/review.py`. `phase0/` signed, reviewers, recovery, reconcile and summary | #74, #75, #76, #77 |
+| [Core](https://github.com/abhinavtie2008/airsign-workbench/labels/area%3Acore) | Sessions, policy, receipts and the CLI are complete and easy to read | `runtime/airsign/` `contracts.py`, `policy.py`, `receipts.py`, `registry.py`, `cli.py`, `workspace_cli.py` | #65, #66, #67, #89, #90 |
+| [Sandbox](https://github.com/abhinavtie2008/airsign-workbench/labels/area%3Asandbox) | Disposable execution is isolated, cleans up and says what a host lacks | `runtime/airsign/` `linux_sandbox.py`, `fixture_runner.py`, `fixture_worker.py`, `scratch.py`. `phase0/` containment, combined and network experiments | #68, #69, #70, #85, #86, #87 |
+| [Adapter](https://github.com/abhinavtie2008/airsign-workbench/labels/area%3Aadapter) | We know what a real agent does and which paths the gate covers | `runtime/airsign/daemon.py`. `phase0/` gate, handoff, provider, HTTPS and agent experiments | #71, #72, #73, #83, #84 |
+| [Review](https://github.com/abhinavtie2008/airsign-workbench/labels/area%3Areview) | A person can decide, and later see what happened | `runtime/airsign/review.py`. `phase0/` signed, reviewers, recovery, reconcile and summary | #74, #75, #76, #77, #88 |
 
 ## Shared files
 
@@ -24,7 +24,8 @@ See [Start here](Start-here.md) for the current queue, shared file conflicts and
 
 - Issues marked [good first issue](https://github.com/abhinavtie2008/airsign-workbench/labels/good%20first%20issue) are scoped for newcomers. Check ownership and shared tests before claiming one.
 - #75 builds on the session records (Core) and scratch copies (Sandbox).
-- #70, #73, #75 and #76 need an agreed design before code.
+- #70, #73, #75, #76, #86, #87, #88 and #89 need an agreed design before code.
+- Complete #83 before #84. Coordinate contributor workflow updates (#91) with #83.
 
 ## What you need
 
