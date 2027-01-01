@@ -68,6 +68,7 @@ The rules live in [main.json](.github/rulesets/main.json). Editing that file doe
 | Workflow and shell lint | actionlint, zizmor and ShellCheck |
 | CodeQL | Static security analysis of Python and workflows |
 | Dependency review | Vulnerable dependencies added by the PR |
+| Strict documentation | Build the searchable site from the public navigation list |
 | ci-ok | Passes only when the jobs above pass. This is the required check |
 
 CI installs tools and dependencies from the network, and runs the weekly audit even without a new commit. The tests use local loopback sockets for fake endpoints. They do not contact a model provider or require credentials. Offline mode is a dependency setting, not an OS network sandbox.

@@ -1,0 +1,34 @@
+name-template: 'Unreleased development changes'
+tag-template: 'development-preview'
+change-template: '- $CHANGE_TITLE ($CHANGE_REFERENCE) $CHANGE_AUTHORS'
+change-title-escapes: '\<*_&@#'
+categories:
+  - title: Security
+    exclusive: true
+    when:
+      labels: [security]
+  - title: Bug fixes
+    exclusive: true
+    when:
+      labels: [bug]
+  - title: Documentation
+    exclusive: true
+    when:
+      labels: [documentation, 'area:docs']
+  - title: Developer tooling
+    exclusive: true
+    when:
+      labels: [dependencies, github_actions, ci-failure]
+  - title: Features
+    exclusive: true
+    when:
+      labels: [enhancement]
+  - title: Improvements
+    exclusive: true
+    when:
+      labels: ['area:core', 'area:review', 'area:sandbox', 'area:adapter']
+  - title: Other changes
+template: |
+  Experimental build. The maintainer reviews scope, version and attribution before publication.
+
+  $CHANGES

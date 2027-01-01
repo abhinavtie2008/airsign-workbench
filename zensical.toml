@@ -1,0 +1,13 @@
+[project]
+site_name = "AirSign Workbench"
+site_url = "https://abhinavtie2008.github.io/airsign-workbench/"
+repo_url = "https://github.com/abhinavtie2008/airsign-workbench"
+nav = [
+  {"Home" = "index.md"},
+  {"Get started" = [{"Installation and CLI reference" = "CLI.md"}, {"First contribution" = "Start-here.md"}]},
+  {"Developer guide" = [{"Architecture and limitations" = "Architecture.md"}, {"Phase 0 trials" = "Phase-0.md"}, {"Security model" = "SECURITY.md"}, {"Definition of done" = "definition-of-done.md"}]},
+  {"Project" = [{"Roadmap" = "Roadmap.md"}, {"Contributing" = "CONTRIBUTING.md"}, {"Changelog" = "CHANGELOG.md"}, {"External services" = "External-Services-Setup.md"}, {"Future bot observability" = "Bot-observability.md"}]}
+]
+[project.theme]
+language = "en"
+features = ["navigation.sections", "navigation.footer", "content.code.copy", "search.highlight"]

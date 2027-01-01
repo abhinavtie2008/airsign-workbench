@@ -18,6 +18,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Build searchable documentation, report supplemental security findings and prepare release drafts (#92).
 - Run a fixed whitespace test in a read-only Linux sandbox and report the child exit status with `airsign test-fixture` (#63).
 - Add `session review --apply-scratch` for one approved edit to a disposable copy and report verification separately from the skipped workspace write (#61).
 - Preview a text replacement and optionally record a one-time simulated decision on the controlling terminal (#59).

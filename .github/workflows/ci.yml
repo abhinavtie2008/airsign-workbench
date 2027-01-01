@@ -64,6 +64,38 @@ jobs:
           python -m pip install --disable-pip-version-check "uv==$UV_VERSION"
           uv run --locked --with coverage==7.18.1 coverage run -m pytest -q
           uv run --locked --with coverage==7.18.1 coverage report
+          uv run --locked --with coverage==7.18.1 coverage xml -o coverage.xml
+      - name: Check for optional upload credentials
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'abhinavtie2008/airsign-workbench'
+        env:
+          UPLOAD_ENABLED: ${{ secrets.CODECOV_TOKEN != '' }}
+        run: echo "upload=$UPLOAD_ENABLED" >> "$GITHUB_OUTPUT"
+        id: credentials
+      - name: Share main coverage with Codecov
+        if: steps.credentials.outputs.upload == 'true'
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        continue-on-error: true
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.xml
+          disable_search: true
+          fail_ci_if_error: false
+
+  docs:
+    name: Strict documentation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Build searchable documentation
+        run: |
+          python -m pip install --disable-pip-version-check "uv==$UV_VERSION"
+          uv run --locked --only-group docs python scripts/build_docs.py
 
   security:
     name: Secrets and dependencies
@@ -80,7 +112,7 @@ jobs:
       - name: Audit locked dependencies
         run: |
           python -m pip install --disable-pip-version-check "uv==$UV_VERSION"
-          uv export --locked --no-emit-project --format requirements-txt \
+          uv export --locked --all-groups --no-emit-project --format requirements-txt \
             --output-file "$RUNNER_TEMP/requirements.txt" > /dev/null
           uvx pip-audit==2.10.1 --disable-pip --require-hashes \
             -r "$RUNNER_TEMP/requirements.txt"
@@ -166,7 +198,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [test, coverage, security, workflows, codeql, dependency-review]
+    needs: [test, coverage, docs, security, workflows, codeql, dependency-review]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

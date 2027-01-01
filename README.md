@@ -158,6 +158,14 @@ The [Linux experiments](docs/Phase-0.md) use synthetic repositories and scripted
 
 The installed package lives in `runtime/airsign/`. The experimental harness lives in `phase0/` and is excluded from the wheel.
 
+## Development and community
+
+Run the [contributor checks](CONTRIBUTING.md) and build the [documentation](docs/index.md) with `uv run --locked --only-group docs python scripts/build_docs.py`. Serve the generated site locally with `python -m http.server --bind 127.0.0.1 --directory dist/site`.
+
+CI checks runtime coverage and documentation. Dependabot, pip-audit and CodeQL cover dependencies and code. Supplemental OSV and OpenSSF Scorecard workflows report dependency findings and repository practices. See [service setup](docs/External-Services-Setup.md) for activation and optional coverage sharing.
+
+Use [Discussions](https://github.com/abhinavtie2008/airsign-workbench/discussions) for questions and ideas. Claim work in [Issues](https://github.com/abhinavtie2008/airsign-workbench/issues) before branching.
+
 ## Contributing and license
 
 Start with the [contributor guide](CONTRIBUTING.md) and the [roadmap](docs/Roadmap.md). Report vulnerabilities as described in the [security policy](SECURITY.md). Changes are listed in the [changelog](CHANGELOG.md).
