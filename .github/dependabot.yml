@@ -13,6 +13,19 @@ updates:
     ignore:
       # Kept in step with the uv version that CI installs. Update both by hand.
       - dependency-name: uv_build
+  - package-ecosystem: uv
+    directory: /tools/airsign-bot
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      bot-python:
+        update-types: [minor, patch]
+    ignore:
+      # Kept in step with the uv version that CI installs. Update both by hand.
+      - dependency-name: uv_build
   - package-ecosystem: github-actions
     directory: /
     schedule:
