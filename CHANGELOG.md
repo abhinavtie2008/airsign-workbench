@@ -44,3 +44,4 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 - A workflow that runs the Linux sandbox trials on main and retains the original readiness report.
 - Contributor CI checks, review rules, templates, security policy and the Apache 2.0 license (#11).
 - Integration tests and a Linux trial covering CLI policy receipts, signed fixture edits and recovery together (#10).
+- A roadmap in four parts and first-contribution steps for new contributors.

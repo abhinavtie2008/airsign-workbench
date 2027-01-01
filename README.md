@@ -158,6 +158,6 @@ The installed package lives in `runtime/airsign/`. The experimental harness live
 
 ## Contributing and license
 
-Start with the [contributor guide](CONTRIBUTING.md). Report vulnerabilities as described in the [security policy](SECURITY.md). Changes are listed in the [changelog](CHANGELOG.md).
+Start with the [contributor guide](CONTRIBUTING.md) and the [roadmap](docs/Roadmap.md). Report vulnerabilities as described in the [security policy](SECURITY.md). Changes are listed in the [changelog](CHANGELOG.md).
 
 Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).

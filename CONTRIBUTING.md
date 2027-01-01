@@ -4,6 +4,14 @@ Start with a short description of the problem and the expected behaviour. Use a 
 
 Keep credentials, private code and raw agent transcripts out of issues and pull requests. Report sensitive defects to the maintainer privately.
 
+## Your first contribution
+
+1. Read the [roadmap](docs/Roadmap.md) and pick an open issue, ideally a [good first issue](https://github.com/abhinavtie2008/airsign-workbench/labels/good%20first%20issue).
+2. Comment on the issue to claim it, and wait for the maintainer if someone else already has.
+3. Fork the repository unless you have been added as a collaborator, then branch from `main`.
+4. Set up and run the checks as described under [Local development](#local-development).
+5. Open a pull request that says `Closes #123` with your issue number. On your first PR from a fork, CI starts only after the maintainer approves the run.
+
 ## Ground rules
 
 These are product boundaries. Raise an issue and get agreement before a change that crosses one.
@@ -18,7 +26,7 @@ A change is finished when it meets the [definition of done](docs/definition-of-d
 
 ## Local development
 
-Use Linux with Git, OpenSSH (including ssh-keygen), OpenSSL, Python 3.12 and uv 0.13.15. A Windows contributor can use a Linux environment, but Windows and WSL support have not been verified. Start from a fresh clone or the extracted repository. The ZIP also includes a Git bundle. Run `git clone airsign-workbench.bundle workbench-clone` beside the bundle to restore history.
+Use Linux with Git, OpenSSH (including ssh-keygen), OpenSSL, Python 3.12 and uv 0.13.15. A Windows contributor can use a Linux environment, but Windows and WSL support have not been verified. Start from a fresh clone.
 
 1. Run `bash scripts/bootstrap.sh`, or `uv sync --locked`, once to populate the environment. For a warm cache and existing interpreter use `uv sync --locked --offline`.
 2. Run `uv run --locked --offline python scripts/check.py` before opening a PR. This runs Ruff, formatting, strict mypy, a lighter mypy pass over `phase0/`, pytest, Phase 0 unit tests, the disposable fixture, a Markdown link check and installed CLI smoke tests. The fixture first confirms an intentional assertion failure and then applies a known fix to temporary files.
@@ -64,7 +72,7 @@ If a workflow fails on `main`, the failure watcher opens an issue and closes it 
 
 Dependabot proposes updates for locked dependencies and actions. Tool versions written inside [ci.yml](.github/workflows/ci.yml) (uv, coverage, pip-audit, gitleaks, actionlint, zizmor) are updated by hand, with the new checksum where there is one.
 
-The broader Linux integration suite has its own prerequisites in [Phase 0](docs/Phase-0.md). CI does not run it, so note in your PR if you ran it.
+The broader Linux integration suite has its own prerequisites in [Phase 0](docs/Phase-0.md). Pull request CI does not run it, so note in your PR if you ran it.
 
 ## Editor and hooks
 
