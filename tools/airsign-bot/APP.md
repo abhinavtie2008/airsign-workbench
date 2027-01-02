@@ -26,29 +26,37 @@ Run from `tools/airsign-bot` after [installation](README.md).
 
 ## Offline evidence check
 
-The following is a synthetic example. Substitute the observed values, including both sample IDs. Prefer an independently captured, complete inventory. Copy only the named fields from GitHub settings and installation metadata. Use the total repository count across all pages. The three boolean settings are owner observations. An unknown value is grounds to stop.
+Start with this deliberately incomplete template. Replace every placeholder from independent evidence. The only valid null is an explicitly observed `suspended_at` for an unsuspended installation. Never infer it from a missing field. Stop if any value is unknown.
 
 ```json
 {
   "installation": {
-    "id": 22, "app_id": 11, "app_slug": "airsign-bot",
-    "account": {"id": 245568536, "login": "abhinavtie2008", "type": "User"},
-    "repository_selection": "selected",
-    "permissions": {"metadata": "read", "issues": "read"},
-    "suspended_at": null, "events": []
+    "id": null, "app_id": null, "app_slug": null,
+    "account": {"id": null, "login": null, "type": null},
+    "repository_selection": null, "permissions": null,
+    "suspended_at": null, "events": null
   },
-  "total_count": 1,
-  "repositories": [
-    {"id": 1518064886, "full_name": "abhinavtie2008/airsign-workbench", "private": false, "fork": false}
-  ],
-  "owner_only": true, "webhooks_enabled": false, "oauth_on_install": false
+  "total_count": null,
+  "repositories": [{"id": null, "full_name": null, "private": null, "fork": null}],
+  "owner_only": null, "webhooks_enabled": null, "oauth_on_install": null
 }
 ```
+
+| Fields | Where the owner checks them |
+| --- | --- |
+| CLI App ID and installation ID | Read the numeric App ID in Developer settings → GitHub Apps → airsign-bot. Read the separate installation ID from the installed App configuration URL. Do not substitute the Client ID. |
+| All fields inside `installation` | Copy the listed fields from the [App installation response](https://docs.github.com/en/rest/apps/apps#get-an-installation-for-the-authenticated-app) for the selected installation. Include the account identity, exact grants, event subscriptions and suspension timestamp. |
+| `total_count` and `repositories` | Use the complete [installation inventory](https://docs.github.com/en/rest/apps/installations#list-repositories-accessible-to-the-app-installation) across all pages with no token-level repository filter. Record the four listed fields for every repository. |
+| `owner_only` | In the App registration settings, verify that only the owning account can install it. |
+| `webhooks_enabled` | Read the Webhook Active checkbox in the App settings. |
+| `oauth_on_install` | Read the checkbox requesting user authorization during installation in the App settings. |
+
+Obtain API evidence through a trusted owner-controlled client. The offline checker does not fetch it. Do not include credentials or raw responses in the file.
 
 Save the projection in a private location outside the checkout. Pass the independently recorded numeric IDs in App, installation order.
 
 ```sh
-.venv/bin/python -m airsign_bot.app_setup check 11 22 < "$HOME/workbench-installation.json"
+.venv/bin/python -m airsign_bot.app_setup check "$APP_ID" "$INSTALLATION_ID" < "$HOME/workbench-installation.json"
 ```
 
 The checker reads up to 64 KiB and emits a status without the input. Exit 0 means that the supplied snapshot matched. Exit 1 indicates a mismatch or invalid data. Exit 2 indicates incorrect usage. A match cannot prove authenticity, freshness or live access. Never use it as authorization.

@@ -4,7 +4,7 @@ import json
 import sys
 from urllib.parse import urlencode
 
-from pydantic import BaseModel, ConfigDict, PositiveInt, ValidationError
+from pydantic import BaseModel, ConfigDict, NonNegativeInt, PositiveInt, ValidationError
 
 from .domain import REPO, REPO_ID
 
@@ -43,7 +43,7 @@ class Installation(Strict):
     account: Account
     repository_selection: str
     permissions: dict[str, str]
-    suspended_at: None
+    suspended_at: str | None
     events: list[str]
 
 
@@ -56,7 +56,7 @@ class Repository(Strict):
 
 class Evidence(Strict):
     installation: Installation
-    total_count: PositiveInt
+    total_count: NonNegativeInt
     repositories: list[Repository]
     owner_only: bool
     webhooks_enabled: bool
@@ -79,6 +79,8 @@ def inspect(raw: bytes, app_id: int, installation_id: int) -> str:
     item = data.installation
     if (item.app_id, item.id, item.app_slug) != (app_id, installation_id, SLUG):
         return "identity_mismatch"
+    if item.suspended_at is not None:
+        return "installation_suspended"
     if (item.account.id, item.account.login, item.account.type) != (
         OWNER_ID,
         REPO.split("/")[0],

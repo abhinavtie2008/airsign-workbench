@@ -115,7 +115,6 @@ def test_cli(capsys: pytest.CaptureFixture[str]) -> None:
             b'{"a":1,"a":2}',
             b"{}",
             json.dumps({**sample(), "key": "fixture-marker"}).encode(),
-            json.dumps(sample()).replace("null", '"suspended"').encode(),
         ):
             stdin.buffer.read.return_value = bad
             assert main() == 1
@@ -123,7 +122,7 @@ def test_cli(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 @pytest.mark.parametrize(
-    "identifier", ["1_1", "+11", "011", "chr(0xff11)*2", "0", " 11", "9" * 21]
+    "identifier", ["1_1", "+11", "011", chr(0xFF11) * 2, "0", " 11", "9" * 21]
 )
 def test_require_canonical_ids(
     identifier: str, capsys: pytest.CaptureFixture[str]
@@ -135,3 +134,21 @@ def test_require_canonical_ids(
         assert main() == 2
         stdin.buffer.read.assert_not_called()
         assert identifier not in capsys.readouterr().err
+
+
+def test_template_and_refusal_reasons() -> None:
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "APP.md").read_text()
+    template = text.split("```json")[1].split("```")[0]
+    with pytest.raises(ValueError):
+        inspect(template.encode(), 11, 22)
+    data = sample()
+    data["installation"]["suspended_at"] = "2026-12-30T00:00:00Z"
+    assert inspect(json.dumps(data).encode(), 11, 22) == "installation_suspended"
+    data = sample()
+    data.update(total_count=0, repositories=[])
+    assert inspect(json.dumps(data).encode(), 11, 22) == "selection_mismatch"
+    del data["installation"]["suspended_at"]
+    with pytest.raises(ValueError):
+        inspect(json.dumps(data).encode(), 11, 22)
