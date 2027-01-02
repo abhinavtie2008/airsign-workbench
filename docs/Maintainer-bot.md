@@ -53,3 +53,7 @@ The approval panel separates pending ledger records from recorded review request
 The snapshot has no listener, scripts, approval controls or automatic refresh. Regenerate it and reload the browser after changes. A failed refresh can leave the previous file in place. Check its UTC timestamp. Run `airsign-bot dashboard delete --confirm` to remove it. Delete any browser or backup copies separately. Keep this file outside the checkout and published documentation.
 
 [Optional local tracing](Bot-observability.md) is independent of the dashboard.
+
+## Recovery and release checks
+
+Use the [operations guide](../tools/airsign-bot/OPERATIONS.md) to make a private schema-5 backup and recover into a new state directory. Recovery disables agent access in the copy and leaves the original untouched. The [release review](../tools/airsign-bot/READINESS.md) lists the supported scope, workflow limits and outstanding human checks.

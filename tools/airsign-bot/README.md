@@ -119,3 +119,7 @@ See [Local agent connector](CONNECTOR.md) for registration, assignment, credenti
 ## Private dashboard and tracing
 
 Run `uv run --locked --offline airsign-bot dashboard` to generate a private local HTML snapshot. See the [dashboard guide](../../docs/Maintainer-bot.md#read-a-private-dashboard) for viewing, optional public reads and cleanup. The dashboard works with [tracing](../../docs/Bot-observability.md) disabled. The default is `AIRSIGN_BOT_TRACE=off`. Only `off`, `counts` and `local` are accepted, with exact spelling. Invalid values stop the command before it runs. Before reverting this milestone, remove any generated dashboard and trace files using the documented deletion commands. No schema migration is needed.
+
+## Operations and release review
+
+Use the [operations guide](OPERATIONS.md) for safe schema-5 backup and restore, workflow controls, retention and incident response. Check the [release review](READINESS.md) before relying on a capability or proposing a release.
