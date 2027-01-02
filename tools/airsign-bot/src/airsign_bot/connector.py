@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from typing import NoReturn
 from uuid import UUID
 
-from .coordination import Brief, Coordinator, Profile
+from .coordination import Brief, Coordinator, Profile, overlaps, path_key
 from .domain import now
 from .events import positive
 from .github import GitHub, Reader, ReadFailure, Row
@@ -79,7 +79,8 @@ def snapshot(api: Reader, owner: int, b: Brief) -> Row:
     if b.discussion:
         topics = rows(api.discussions("discussions"))
         source = next((d for d in topics if d["number"] == b.discussion), None)
-        if not source or source["url"] not in body:
+        # The number must end the link: /discussions/12 is not Discussion 1.
+        if not source or not re.search(re.escape(source["url"]) + r"(?!\d)", body):
             raise ValueError("unlinked discussion")
         shared["discussion"] = {
             "number": b.discussion,
@@ -99,13 +100,13 @@ def snapshot(api: Reader, owner: int, b: Brief) -> Row:
                 "draft": pr["draft"],
             }
         elif b.role == "implementer":
-            paths = {p.casefold() for p in b.paths}
+            paths = [path_key(p) for p in b.paths]
             if n in linked(pr.get("body") or "") or any(
-                (
-                    f["filename"].casefold() in paths
-                    or f.get("previous_filename", "").casefold() in paths
-                )
+                overlaps(name.casefold(), path)
                 for f in rows(api.rest("files", n=number))
+                for name in (f["filename"], f.get("previous_filename"))
+                if name
+                for path in paths
             ):
                 raise ValueError("PR conflict")
     if b.pull and "pull" not in shared:

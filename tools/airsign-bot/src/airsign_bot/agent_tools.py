@@ -3,9 +3,9 @@
 import json
 import re
 import sqlite3
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, PositiveInt
+from pydantic import Field, PositiveInt, model_validator
 
 from .coordination import SHA, Brief, Connection, Contract, Coordinator, Paths, Test
 from .domain import REPO, REPO_ID, now
@@ -55,6 +55,15 @@ class Handoff(Contract):
     ] = Field(min_length=1, max_length=5)
     evidence: tuple[EvidenceRef, ...] = Field(min_length=1, max_length=8)
     assessment: Literal["ready", "concern", "uncertain"]
+
+    @model_validator(mode="after")
+    def consistent(self) -> Self:
+        failed = any(t.result == "failed" for t in self.tests)
+        if (self.assessment == "ready" and failed) or (
+            "none_reported" in self.limitations and len(set(self.limitations)) > 1
+        ):
+            raise ValueError("contradictory handoff")
+        return self
 
 
 class Request(Contract):
@@ -169,9 +178,14 @@ def report(
         128 if isinstance(data, Handoff) else 127
     ):
         raise ValueError("report limit")
-    db.execute(
-        "INSERT OR IGNORE INTO reports VALUES(?,?,?)", (run, op, data.model_dump_json())
-    )
+    payload = data.model_dump_json()
+    latest = db.execute(
+        "SELECT payload FROM reports WHERE run=? AND kind=? ORDER BY rowid DESC LIMIT 1",
+        (run, op),
+    ).fetchone()
+    # Skip an immediate retry, but keep a later return to an earlier report.
+    if not latest or latest[0] != payload:
+        db.execute("INSERT INTO reports VALUES(?,?,?)", (run, op, payload))
     if isinstance(data, Handoff):
         Coordinator(db, owner).finish(run, "completed")
     return {

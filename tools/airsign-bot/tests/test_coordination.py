@@ -1,5 +1,4 @@
 import json
-import sqlite3
 from datetime import timedelta
 from pathlib import Path
 
@@ -81,7 +80,7 @@ def test_leases() -> None:
         assert one["worktree"] != two["worktree"]
         with pytest.raises(ValueError):
             c.assign(brief(b, paths=["tests/c.py"]), {})
-        with pytest.raises(sqlite3.IntegrityError):
+        with pytest.raises(ValueError, match="reserved path"):
             c.assign(brief(b, issue=6, paths=["tests/A.py"]), {})
         review = c.assign(brief(b, role="reviewer", operations=["submit_handoff"]), {})
         c.control(review["run"], "cancel")
@@ -346,3 +345,133 @@ def test_cli(capsys: pytest.CaptureFixture[str]) -> None:
         assert local(["agent", "revoke", a], {}) == 0
         with open_cache() as cache, pytest.raises(ValueError):
             accept(cache._db, ticket)
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["x/secrets/token.txt", "a/Credentials/db", "docs/planning/n.md", "x/secrets"],
+)
+def test_nested_private_paths(path: str) -> None:
+    with pytest.raises(ValueError):
+        path_key(path)
+
+
+@pytest.mark.parametrize(
+    ("held", "wanted"), [("tests", "Tests/a.py"), ("tests/unit/a.py", "tests")]
+)
+def test_directory_reservations(held: str, wanted: str) -> None:
+    with open_cache() as cache:
+        c = Coordinator(cache._db, 1)
+        c.assign(brief(agent(c), paths=[held]), {})
+        with pytest.raises(ValueError):
+            c.assign(brief(agent(c), issue=5, paths=[wanted]), {})
+        c.assign(brief(agent(c), issue=6, paths=["tests-extra/a.py"]), {})
+
+
+def open_issue(body: str, pr_file: str = "other.py") -> object:
+    from unittest.mock import MagicMock
+
+    from airsign_bot.github import Page
+
+    reader = MagicMock()
+    reader.repo = {"private": False}
+    reader.one.return_value = {
+        "number": 4,
+        "state": "open",
+        "assignees": [{"login": "alice", "id": 1}],
+        "labels": [],
+        "body": body,
+    }
+    comment = {
+        "created_at": "2026-12-01",
+        "user": {"type": "User", "login": "alice"},
+        "body": "claiming scope docs/",
+        "id": 12,
+    }
+    assigned = {
+        "event": "assigned",
+        "created_at": "2026-12-02",
+        "id": 4,
+        "assignee": {"login": "alice"},
+    }
+    pages = {
+        "comments": Page((comment,)),
+        "events": Page((assigned,)),
+        "pulls": Page(({"number": 9, "state": "open", "body": ""},)),
+        "files": Page(({"filename": pr_file},)),
+    }
+    reader.rest.side_effect = lambda kind, **kw: pages[kind]
+    reader.discussions.return_value = Page(
+        (
+            {
+                "number": 1,
+                "url": f"https://github.com/{REPO}/discussions/1",
+                "answer": None,
+                "updatedAt": "2026-12-01",
+            },
+        )
+    )
+    return reader
+
+
+def test_open_pr_inside_reserved_directory() -> None:
+    from airsign_bot.connector import snapshot
+
+    reader = open_issue("- [ ] document the accepted behaviour", "tests/a.py")
+    a = "00000000-0000-4000-8000-000000000000"
+    with pytest.raises(ValueError, match="PR conflict"):
+        snapshot(reader, 1, brief(a, paths=["tests"]))  # type: ignore[arg-type]
+
+
+def test_discussion_number_is_exact() -> None:
+    from airsign_bot.connector import snapshot
+
+    criterion = "- [ ] document the accepted behaviour\n"
+    link = f"https://github.com/{REPO}/discussions/"
+    a = "00000000-0000-4000-8000-000000000000"
+    scoped = brief(a, discussion=1)
+    with pytest.raises(ValueError, match="unlinked discussion"):
+        snapshot(open_issue(f"{criterion}See {link}12"), 1, scoped)  # type: ignore[arg-type]
+    for suffix in ("", ".", "#discussioncomment-7"):
+        reader = open_issue(f"{criterion}See {link}1{suffix}")
+        assert snapshot(reader, 1, scoped)["discussion"]["number"] == 1  # type: ignore[arg-type]
+
+
+def test_report_history() -> None:
+    from airsign_bot.agent_tools import invoke
+
+    with open_cache() as cache:
+        c = Coordinator(cache._db, 1)
+        a = agent(c)
+        run = c.assign(brief(a), {})["run"]
+        conn = accept(cache._db, c.control(run, "connect")["ticket"])
+        states = ("blocked", "working", "working", "blocked")
+        for state in states:
+            invoke(
+                cache._db,
+                conn,
+                "airsign_report_progress",
+                {"state": state, "percent": 40},
+            )
+        stored = c.manage(a, "export")["runs"][0]["reports"]
+        # An immediate repeat is a retry. A later return to a state is history.
+        assert [r[1]["state"] for r in stored] == ["blocked", "working", "blocked"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"tests": [{"check": "pytest", "result": "failed"}]},
+        {"limitations": ["none_reported", "unresolved_risk"]},
+    ],
+)
+def test_contradictory_handoff(change: dict[str, object]) -> None:
+    from airsign_bot.agent_tools import invoke
+
+    with open_cache() as cache:
+        c = Coordinator(cache._db, 1)
+        run = c.assign(brief(agent(c)), {})["run"]
+        conn = accept(cache._db, c.control(run, "connect")["ticket"])
+        handoff = {**payloads()["airsign_submit_handoff"], **change}
+        with pytest.raises(ValueError):
+            invoke(cache._db, conn, "airsign_submit_handoff", handoff)

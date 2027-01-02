@@ -35,10 +35,11 @@ RESTRICTED = (
     "security.md",
     "docs/security.md",
     ".git/",
-    "planning/",
-    "secrets/",
-    "credentials/",
     "codeowners",
+)
+# Refused at any depth, not only at the repository root.
+PRIVATE_NAMES = frozenset(
+    {"planning", "secrets", "credentials", "security.md", "codeowners"}
 )
 ACTIVE = ("invited", "running", "awaiting_input")
 
@@ -51,13 +52,18 @@ def path_key(path: str) -> str:
         or any(
             not re.fullmatch("[A-Za-z0-9_-][A-Za-z0-9_.-]*", p)
             or p.endswith(".")
-            or p.lower() in {"security.md", "codeowners"}
+            or p.lower() in PRIVATE_NAMES
             for p in parts
         )
         or path.lower().endswith((".pem", ".key", ".env", ".p12"))
     ):
         raise ValueError("restricted path")
     return path.casefold()
+
+
+def overlaps(a: str, b: str) -> bool:
+    """True when two path keys are equal or one is inside the other."""
+    return a == b or a.startswith(b + "/") or b.startswith(a + "/")
 
 
 class Contract(BaseModel):
@@ -162,7 +168,8 @@ class Coordinator:
                         "reports": [
                             [k, json.loads(v)]
                             for k, v in self.db.execute(
-                                "SELECT kind,payload FROM reports WHERE run=?", (r,)
+                                "SELECT kind,payload FROM reports WHERE run=? ORDER BY rowid",
+                                (r,),
                             )
                         ],
                     }
@@ -226,6 +233,17 @@ class Coordinator:
                     or other.role == brief.role == "implementer"
                 ):
                     raise ValueError("active assignment")
+            wanted = (
+                [path_key(p) for p in brief.paths]
+                if brief.role == "implementer"
+                else []
+            )
+            if any(
+                overlaps(path, held)
+                for (held,) in self.db.execute("SELECT path FROM reservations")
+                for path in wanted
+            ):
+                raise ValueError("reserved path")
             self.db.execute(
                 "INSERT INTO assignments(run,agent,brief,context,status,expires) VALUES(?,?,?,?,'invited',?)",
                 (
@@ -236,11 +254,10 @@ class Coordinator:
                     deadline,
                 ),
             )
-            if brief.role == "implementer":
-                self.db.executemany(
-                    "INSERT INTO reservations VALUES(?,?)",
-                    [(path_key(p), run) for p in brief.paths],
-                )
+            self.db.executemany(
+                "INSERT INTO reservations VALUES(?,?)",
+                [(path, run) for path in wanted],
+            )
         return {
             "run": run,
             "branch": f"feat/{brief.issue}-{run}",

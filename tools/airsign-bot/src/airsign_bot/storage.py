@@ -77,7 +77,7 @@ MIGRATIONS = (
     );
     CREATE TABLE reports(
         run TEXT NOT NULL REFERENCES assignments(run) ON DELETE CASCADE,
-        kind TEXT NOT NULL, payload TEXT NOT NULL, UNIQUE(run,kind,payload)
+        kind TEXT NOT NULL, payload TEXT NOT NULL
     );
     """,
 )
