@@ -138,6 +138,7 @@ def context(
             "issue": brief.issue,
             "state": shared["state"],
             "criteria": shared["criteria"],
+            "criterion_ids": shared.get("criterion_ids", []),
             "discussion": shared.get("discussion"),
         }
     if op == "get_pull_request_context":
@@ -190,7 +191,13 @@ def report(
     if not latest or latest[0] != payload:
         db.execute("INSERT INTO reports VALUES(?,?,?)", (run, op, payload))
     if isinstance(data, Handoff):
-        Coordinator(db, owner).finish(run, "completed")
+        state = (
+            "validation_failed"
+            if any(t.result == "failed" for t in data.tests)
+            else "evidence_unverified"
+        )
+        Coordinator(db, owner).finish(run, state)
+        return {"status": state, "verified": False, "requires_human_review": True}
     return {
         "status": "draft_only" if op == "request_action" else "reported",
         "verified": False,
@@ -205,10 +212,11 @@ def invoke(db: sqlite3.Connection, connection: Connection, name: str, args: Row)
     op = name.removeprefix("airsign_")
     with db:
         db.execute("BEGIN IMMEDIATE")
+        stamp = int(now().timestamp())
         row = db.execute(
             """SELECT owner,brief,context FROM assignments JOIN agents USING(agent)
-              WHERE run=? AND session=? AND status='running' AND consent='active' AND expires>? AND repo=?""",
-            (connection.run, connection.session, int(now().timestamp()), REPO_ID),
+              WHERE run=? AND session=? AND status='running' AND consent='active' AND expires>? AND deadline>? AND repo=?""",
+            (connection.run, connection.session, stamp, stamp, REPO_ID),
         ).fetchone()
         if not row:
             raise ValueError("inactive")

@@ -4,6 +4,7 @@ import base64
 import re
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime
 
 from .community import COMMANDS, ROOT, Discussion, advise, command, link, setup, weekly
 from .domain import REPO_ID
@@ -122,20 +123,69 @@ def annotations(api: Reader, checks_page: Page, files: Page, base: str) -> Row:
     }
 
 
-def review_reason(history: Page, sha: str) -> str | None:
+def independent_owners(api: Reader, pr: Row) -> set[str]:
+    """Only the repository's single wildcard rule with individual owners."""
+    try:
+        obj = api.one("content", ref=pr["base"]["sha"], path=".github/CODEOWNERS")
+        if obj["type"] != "file" or obj["path"] != ".github/CODEOWNERS":
+            return set()
+        text = base64.b64decode(
+            obj["content"].replace("\n", ""), validate=True
+        ).decode()
+        rules = [
+            line.split()
+            for line in text.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        if (
+            len(rules) != 1
+            or rules[0][0] != "*"
+            or not all(re.fullmatch(r"@[A-Za-z0-9-]+", u) for u in rules[0][1:])
+        ):
+            return set()
+        author = pr["user"]["login"].casefold()
+        if not author:
+            return set()
+        return {u[1:].casefold() for u in rules[0][1:]} - {author}
+    except (ReadFailure, KeyError, ValueError, TypeError, AttributeError):
+        return set()
+
+
+def review_reason(history: Page, sha: str, eligible: set[str]) -> str | None:
     if not history.complete:
         return "review history unknown"
-    decisions = {}
-    for r in sorted(history.rows, key=lambda r: r["id"]):
+    # A draft review may be created earlier but submitted later.
+    decisions: dict[str, Row] = {}
+    submitted: dict[str, datetime] = {}
+    for r in history.rows:
+        if r.get("state") not in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
+            continue
         who = (r.get("user") or {}).get("login")
-        if who and r["state"] in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
-            decisions[who] = r
+        if not isinstance(who, str) or not who:
+            return "review history unknown"
+        reviewer = who.casefold()
+        try:
+            when = datetime.fromisoformat(r.get("submitted_at") or "")
+        except (TypeError, ValueError):
+            return "review history unknown"
+        if when.tzinfo is None or submitted.get(reviewer) == when:
+            return "review history unknown"
+        if reviewer not in submitted or submitted[reviewer] < when:
+            decisions[reviewer] = r
+            submitted[reviewer] = when
     latest = list(decisions.values())
     if any(r["state"] == "CHANGES_REQUESTED" for r in latest):
         return "changes requested"
     approvals = [r for r in latest if r["state"] == "APPROVED"]
-    if any(r.get("commit_id") == sha for r in approvals):
+    if any(
+        r.get("commit_id") == sha
+        and r["user"].get("type") == "User"
+        and r["user"]["login"].casefold() in eligible
+        for r in approvals
+    ):
         return None
+    if any(r.get("commit_id") == sha for r in approvals):
+        return "independent code-owner approval unconfirmed"
     return "stale approval" if approvals else "review requested"
 
 
@@ -356,7 +406,13 @@ class Desk:
             if not pr["draft"]:
                 history = self.optional("reviews", n=pr["number"])
                 complete &= history.complete
-                reason = review_reason(history, sha)
+                reason = review_reason(
+                    history,
+                    sha,
+                    independent_owners(self.api, pr)
+                    if any(r["state"] == "APPROVED" for r in history.rows)
+                    else set(),
+                )
                 if reason:
                     add(
                         link("pull", pr["number"]),

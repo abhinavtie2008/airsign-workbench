@@ -211,14 +211,73 @@ def test_output_boundary(capsys: pytest.CaptureFixture[str]) -> None:
 def test_review_freshness() -> None:
     from airsign_bot.maintainer import review_reason
 
-    old = {"id": 3, "user": USER, "state": "APPROVED", "commit_id": "d" * 40}
-    assert review_reason(Page((old,)), SHA) == "stale approval"
-    current = {**old, "id": 5, "commit_id": SHA}
-    assert review_reason(Page((current, old)), SHA) is None
-    assert review_reason(Page((current,), False), SHA) == "review history unknown"
+    old = {
+        "id": 3,
+        "user": USER,
+        "state": "APPROVED",
+        "submitted_at": "2026-01-01T00:00:00Z",
+        "commit_id": "d" * 40,
+    }
+    assert review_reason(Page((old,)), SHA, {"person"}) == "stale approval"
+    current = {**old, "id": 5, "submitted_at": "2026-01-02T00:00:00Z", "commit_id": SHA}
+    assert review_reason(Page((current, old)), SHA, {"person"}) is None
+    for change in (
+        {"submitted_at": None},
+        {"user": None},
+        {"submitted_at": current["submitted_at"]},
+    ):
+        assert (
+            review_reason(Page((current, {**old, **change})), SHA, {"person"})
+            == "review history unknown"
+        )
+    assert (
+        review_reason(Page((current,), False), SHA, {"person"})
+        == "review history unknown"
+    )
     assert (
         review_reason(
-            Page((current, {**old, "id": 7, "state": "CHANGES_REQUESTED"})), SHA
+            Page(
+                (
+                    current,
+                    {
+                        **old,
+                        "id": 1,
+                        "submitted_at": "2026-01-03T00:00:00Z",
+                        "state": "CHANGES_REQUESTED",
+                    },
+                )
+            ),
+            SHA,
+            {"person"},
         )
         == "changes requested"
     )
+
+
+def test_independent_owner_required() -> None:
+    from airsign_bot.maintainer import independent_owners, review_reason
+
+    api = Reader(Fixture())
+    owners = independent_owners(api, PR)
+    assert owners == {"owner"}
+    assert not independent_owners(api, {**PR, "user": {"login": "Owner"}})
+
+    def reason(login: str, kind: str = "User") -> str | None:
+        return review_reason(
+            Page(
+                (
+                    {
+                        "id": 3,
+                        "state": "APPROVED",
+                        "submitted_at": "2026-01-01T00:00:00Z",
+                        "commit_id": SHA,
+                        "user": {"type": kind, "login": login},
+                    },
+                )
+            ),
+            SHA,
+            owners,
+        )
+
+    assert reason("Owner") is None
+    assert reason("outside") and reason("person") and reason("owner", "Bot")

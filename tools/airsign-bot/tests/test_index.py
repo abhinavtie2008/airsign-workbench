@@ -133,3 +133,47 @@ def test_cli(capsys: pytest.CaptureFixture[str]) -> None:
         assert run(["repo", "sync", "--gh"], {}) == 1
     assert run(["repo", "search", ""], {}) == 1
     assert run(["repo", "write"], {}) == 2
+
+
+def test_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    from urllib.parse import parse_qs, urlsplit
+
+    from airsign_bot.index import allowed
+
+    assert allowed("tools/airsign-bot/src/airsign_bot/connector.py", (), True)
+    assert not allowed("tools/airsign-bot/tests/test_private.py", (), True)
+    assert not allowed("tools/airsign-bot/.env.example", (), True)
+    assert not allowed("tools/airsign-bot/tests/test_index.py", ())
+    pages = []
+    latest = 501
+    fake = Fake()
+
+    def send(path: str, query: Row | None) -> Response:
+        if path.startswith("/actions/runs"):
+            n = int(parse_qs(urlsplit(path).query)["page"][0])
+            pages.append(n)
+            return Response(
+                200,
+                {
+                    "total_count": latest,
+                    "workflow_runs": [
+                        {"id": latest - i, "head_sha": SHA}
+                        for i in range((n - 1) * 100, n * 100)
+                    ],
+                },
+                {"link": '<next>; rel="next"'},
+            )
+        return fake(path, query)
+
+    with open_cache() as cache:
+        index = Index(cache._db)
+        reader = Reader(send)
+        assert (
+            index.sync(reader, ("docs/omit.md",))["workflow_history"] == "recent_window"
+        )
+        assert len(pages) == 5
+        latest = 502
+        index.sync(reader, ("docs/omit.md",))
+        assert len(pages) == 6
+        assert index.neighbors("workflow:502") and not index.neighbors("workflow:2")
+        assert index.neighbors("workflow:3")

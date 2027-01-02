@@ -90,3 +90,19 @@ def test_schema_drift_before_output(tmp_path: Path, statement: str) -> None:
     target = tmp_path / "backup"
     assert run(["backup", str(target)]) == 1
     assert not target.exists()
+
+
+@pytest.mark.parametrize("status", ["validation_failed", "evidence_unverified"])
+def test_recovery_preserves_terminal_handoff(tmp_path: Path, status: str) -> None:
+    from airsign_bot.domain import REPO_ID
+
+    with open_cache() as cache, cache._db as db:
+        db.execute("INSERT INTO agents VALUES('agent',1,'active','{}',?)", (REPO_ID,))
+        db.execute(
+            "INSERT INTO assignments VALUES('run','agent','{}','{}',?,1,NULL,NULL,NULL)",
+            (status,),
+        )
+    target = tmp_path / "backup"
+    assert run(["backup", str(target)]) == 0
+    with sqlite3.connect(target / "airsign-bot" / NAME) as saved:
+        assert saved.execute("SELECT status FROM assignments").fetchone() == (status,)
