@@ -107,6 +107,13 @@ def review(
         )
         complete &= ok
         has_checks |= area == "tests" and checks
+        if path == "CHANGELOG.md" and "+### Added" in (f.get("patch") or ""):
+            note(
+                "documentation",
+                "question",
+                "Check whether the existing Unreleased section already has an Added heading.",
+                url + "/files",
+            )
         mapping.append(
             {"path": path, "component": area, "patch": "available" if ok else "partial"}
         )

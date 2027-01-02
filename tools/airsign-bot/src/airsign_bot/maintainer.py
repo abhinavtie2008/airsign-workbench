@@ -122,6 +122,23 @@ def annotations(api: Reader, checks_page: Page, files: Page, base: str) -> Row:
     }
 
 
+def review_reason(history: Page, sha: str) -> str | None:
+    if not history.complete:
+        return "review history unknown"
+    decisions = {}
+    for r in sorted(history.rows, key=lambda r: r["id"]):
+        who = (r.get("user") or {}).get("login")
+        if who and r["state"] in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
+            decisions[who] = r
+    latest = list(decisions.values())
+    if any(r["state"] == "CHANGES_REQUESTED" for r in latest):
+        return "changes requested"
+    approvals = [r for r in latest if r["state"] == "APPROVED"]
+    if any(r.get("commit_id") == sha for r in approvals):
+        return None
+    return "stale approval" if approvals else "review requested"
+
+
 @dataclass
 class Desk:
     api: Reader
@@ -296,7 +313,7 @@ class Desk:
                     i["updated_at"],
                     "Check whether guidance is needed",
                 )
-            elif i["comments"] and not i["assignees"]:
+            elif i["comments"]:
                 comments = self.optional("comments", n=n)
                 complete &= comments.complete
                 if not comments.complete:
@@ -306,7 +323,17 @@ class Desk:
                         i["updated_at"],
                         "Inspect issue thread",
                     )
-                elif claims(i, comments, Page(()))["claims"]:
+                elif (
+                    "coordinate overlapping claims"
+                    in claims(i, comments, Page(()))["flags"]
+                ):
+                    add(
+                        source,
+                        "possible claim conflict",
+                        i["updated_at"],
+                        "Confirm the current owner and any handoff",
+                    )
+                elif not i["assignees"] and claims(i, comments, Page(()))["claims"]:
                     add(
                         source,
                         "assignment requested",
@@ -327,12 +354,16 @@ class Desk:
                 )
             complete &= gate != "unknown"
             if not pr["draft"]:
-                add(
-                    link("pull", pr["number"]),
-                    "review",
-                    sha,
-                    "Check independent review and approvals",
-                )
+                history = self.optional("reviews", n=pr["number"])
+                complete &= history.complete
+                reason = review_reason(history, sha)
+                if reason:
+                    add(
+                        link("pull", pr["number"]),
+                        reason,
+                        sha,
+                        "Confirm independent review on the current head",
+                    )
         runs = self.optional("runs")
         complete &= runs.complete
         signals = workflow_signals(
@@ -362,6 +393,20 @@ class Desk:
                 if not r["draft"] and r.get("published_at")
             ),
             default=None,
+        )
+        complete &= access != "unknown"
+        queue.sort(
+            key=lambda r: (
+                0
+                if r["reason"]
+                in {"blocked", "changes requested", "possible claim conflict"}
+                or "failure" in r["reason"]
+                else 2
+                if r["reason"].startswith("unanswered")
+                else 1,
+                r["source"],
+                r["reason"],
+            )
         )
         changed = changes(
             self.db,

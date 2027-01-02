@@ -206,3 +206,19 @@ def test_output_boundary(capsys: pytest.CaptureFixture[str]) -> None:
         factory.local.side_effect = ReadFailure("access")
         assert run(["discussion", "community-report"], {}) == 1
         assert "access" in capsys.readouterr().err
+
+
+def test_review_freshness() -> None:
+    from airsign_bot.maintainer import review_reason
+
+    old = {"id": 3, "user": USER, "state": "APPROVED", "commit_id": "d" * 40}
+    assert review_reason(Page((old,)), SHA) == "stale approval"
+    current = {**old, "id": 5, "commit_id": SHA}
+    assert review_reason(Page((current, old)), SHA) is None
+    assert review_reason(Page((current,), False), SHA) == "review history unknown"
+    assert (
+        review_reason(
+            Page((current, {**old, "id": 7, "state": "CHANGES_REQUESTED"})), SHA
+        )
+        == "changes requested"
+    )
