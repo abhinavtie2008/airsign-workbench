@@ -33,3 +33,7 @@ See [access, limits and rollback](../tools/airsign-bot/README.md#inspect-the-pub
 Run `airsign-bot inbox` for a maintainer summary, then `airsign-bot inbox --changes` to see changed attention items. Use `airsign-bot issue triage --number 103` or `airsign-bot pr review --number 104` to inspect a source. These commands contact GitHub and produce private local reports.
 
 For an authenticated seven-day Discussion summary, run `gh auth login` and then `airsign-bot discussion community-report`. The assistant can prepare drafts. It cannot post, assign, approve or merge. Verify links, revision and coverage before acting. See the [local maintainer guide](../tools/airsign-bot/README.md#local-maintainer-inbox) for limitations and schema 4 rollback.
+
+## Inspect the action policy
+
+Run `airsign-bot policy explain` locally. The command reports what the bot may read, analyze or draft and which actions require review. The executor is disabled by default and has only a test host. No GitHub publisher or environment is configured by this change. See the [policy table and recovery procedure](../tools/airsign-bot/POLICY.md).
