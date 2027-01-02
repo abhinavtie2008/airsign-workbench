@@ -132,8 +132,8 @@ MANY = {
 WRAPPER = {"checks": "check_runs", "runs": "workflow_runs", "jobs": "jobs"}
 PARTS = {
     "categories": "discussionCategories(first:50,after:$cursor){nodes{id name slug}",
-    "discussions": "discussions(first:50,after:$cursor){nodes{id databaseId number url body updatedAt category{id name} answer{id url}}",
-    "comments": "discussion(number:$number){comments(first:50,after:$cursor){nodes{id databaseId url body updatedAt author{login} replies{totalCount}}",
+    "discussions": "discussions(first:50,after:$cursor){nodes{id databaseId number title url body updatedAt category{id name isAnswerable} answer{id url} author{login __typename} comments{totalCount}}",
+    "comments": "discussion(number:$number){comments(first:50,after:$cursor){nodes{id databaseId url body updatedAt author{login __typename} replies{totalCount}}",
 }
 
 
