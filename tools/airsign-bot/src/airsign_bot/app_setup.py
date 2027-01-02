@@ -117,6 +117,15 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
+    if any(
+        not value.isascii()
+        or not value.isdecimal()
+        or value.startswith("0")
+        or len(value) > 20
+        for value in args[1:]
+    ):
+        print("Expected positive decimal App and installation IDs.", file=sys.stderr)
+        return 2
     try:
         status = inspect(sys.stdin.buffer.read(LIMIT + 1), int(args[1]), int(args[2]))
     except (ValidationError, ValueError, RecursionError, OSError):

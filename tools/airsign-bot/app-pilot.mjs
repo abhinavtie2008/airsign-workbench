@@ -84,7 +84,7 @@ async function withToken(api, auth, scope, work) {
   requireMatch(typeof issued.token === "string" && issued.token.length > 0);
   try {
     permissions(issued.permissions, scope.permissions);
-    requireMatch(Date.parse(issued.expires_at) > Date.now());
+    requireMatch(typeof issued.expires_at === "string" && Date.parse(issued.expires_at) > Date.now());
     return await work(issued.token);
   } finally {
     try {
@@ -102,8 +102,8 @@ async function verifyInventory(api, key) {
 }
 
 async function counts(api, key) {
-  const seen = new Set();
-  let unassigned = 0, blocked = 0;
+  const seen = new Map();
+  let open = 0, unassigned = 0, blocked = 0;
   for (let page = 1; page <= 5; page++) {
     const {value, more} = await api("GET",
       `/repos/${name}/issues?state=open&sort=created&direction=asc&per_page=100&page=${page}`, key);
@@ -111,13 +111,31 @@ async function counts(api, key) {
     for (const row of value) {
       requireMatch(row.repository_url === "https://api.github.com/repos/" + name &&
         Number.isSafeInteger(row.number) && row.number > 0 && row.state === "open");
-      if (row.pull_request || seen.has(row.number)) continue;
-      requireMatch(Array.isArray(row.labels) && Array.isArray(row.assignees));
-      seen.add(row.number);
-      if (!row.assignees.length) unassigned++;
-      if (row.labels.some(label => label.name === "status:blocked")) blocked++;
+      const pull = Object.hasOwn(row, "pull_request");
+      if (pull) {
+        requireMatch(row.pull_request && typeof row.pull_request === "object" &&
+          !Array.isArray(row.pull_request));
+      } else {
+        requireMatch(Array.isArray(row.labels) && row.labels.every(label =>
+          typeof label?.name === "string" && label.name.length > 0));
+        requireMatch(Array.isArray(row.assignees) && row.assignees.every(user =>
+          Number.isSafeInteger(user?.id) && user.id > 0));
+      }
+      const free = !pull && row.assignees.length === 0;
+      const held = !pull && row.labels.some(label => label.name === "status:blocked");
+      const flags = [pull, free, held].join(",");
+      if (seen.has(row.number)) {
+        // A changed assignment or blocker across pages makes this count unreliable.
+        requireMatch(seen.get(row.number) === flags);
+        continue;
+      }
+      seen.set(row.number, flags);
+      if (pull) continue;
+      open++;
+      if (free) unassigned++;
+      if (held) blocked++;
     }
-    if (!more) return {open_issues: seen.size, unassigned, blocked};
+    if (!more) return {open_issues: open, unassigned, blocked};
   }
   throw new Error("partial");
 }

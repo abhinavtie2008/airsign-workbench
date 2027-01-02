@@ -37,7 +37,7 @@ function fixture(t, change = () => {}) {
     else if (path === "/installation/repositories") result.value = {total_count: 1, repositories: [repo]};
     else if (path === "/repos/" + repo.full_name) result.value = repo;
     else if (path.endsWith("/issues")) result.value = [
-      issue, {...issue, number: 9, pull_request: {}}, {...issue, number: 10, labels: [], assignees: [{}]},
+      issue, {...issue, number: 9, pull_request: {}}, {...issue, number: 10, labels: [], assignees: [{id: 12}]},
     ];
     else throw new Error("unexpected route");
     change(path, result, sequence, url);
@@ -93,6 +93,10 @@ for (const [stage, route, mutate, tokens] of [
   ["issue_token", mint, r => r.value.expires_at = "invalid", 2],
   ["repository", "/repos/" + repo.full_name, r => r.value = {...repo, private: true}, 2],
   ["issues", "/issues", r => r.value = [{}], 2],
+  ["issues", "/issues", r => r.value = [{...issue, labels: [{}]}], 2],
+  ["issues", "/issues", r => r.value = [{...issue, assignees: [null]}], 2],
+  ["issues", "/issues", r => r.value = [{...issue, pull_request: false}], 2],
+  ["issues", "/issues", r => r.value.push({...issue, labels: []}), 2],
   ["issues", "/issues", r => r.headers.link = '<x>; rel="next"', 2],
   ["issues", "/issues", r => r.status = 403, 2],
   ["issues", "/issues", () => {throw new Error("do not print")}, 2],
@@ -120,4 +124,15 @@ test("missing key, PR, rerun, wrong actor and unprotected ref fail before signin
     assert.equal(result.stderr, "");
     assert.deepEqual(JSON.parse(result.stdout), {status: "refused", stage: "configuration"});
   }
+});
+
+test("disagreeing assignment evidence on a later page suppresses all counts", async t => {
+  const calls = fixture(t, (path, result, _, url) => {
+    if (!path.endsWith("/issues")) return;
+    if (url.endsWith("&page=1")) result.headers.link = '<x>; rel="next"';
+    else result.value = [{...issue, assignees: [{id: 55}]}];
+  });
+  assert.deepEqual(await pilot(pem), {status: "refused", stage: "issues"});
+  assert.equal(calls.at(-1).method, "DELETE");
+  assert.equal(calls.filter(c => c.method === "DELETE").length, 2);
 });
