@@ -24,6 +24,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Add a private maintainer dashboard and opt-in local CLI traces (#118).
 - Coordinate scoped local MCP agents and compare their task handoffs (#116).
 - Explain maintainer action policy and test single-use approvals with an offline simulator (#114).
 - Prepare local inbox reports, issue and PR checks, and Discussion drafts (#109).

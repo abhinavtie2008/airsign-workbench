@@ -9,7 +9,7 @@ uv run --locked --offline airsign-bot doctor
 uv run --locked --offline airsign-bot doctor --json
 ```
 
-Initial setup may download packages. The installed command reads three optional shell variables listed in [.env.example](.env.example). It never loads dotenv files. Leave them unset for defaults. The repository name and numeric ID are assertions about the fixed target. An override must match exactly. The report includes the public target, presence flags and log mode. An OK result means these settings passed local validation. It says nothing about GitHub access or CI.
+Initial setup may download packages. The installed command reads four optional shell variables listed in [.env.example](.env.example). It never loads dotenv files. Leave them unset for defaults. The repository name and numeric ID are assertions about the fixed target. An override must match exactly. The report includes the public target, presence flags and log mode. An OK result means these settings passed local validation. It says nothing about GitHub access or CI.
 
 Logging defaults to off. Set `AIRSIGN_BOT_LOG=json` to emit one local success event to stderr. Only the event name and status are allowed. No credentials are needed. Invalid settings return 1, usage errors return 2 and success returns 0. Errors use fixed messages on stderr, even in JSON mode.
 
@@ -115,3 +115,7 @@ Run `airsign-bot policy explain` offline to see operation levels and the default
 ## Local MCP client
 
 See [Local agent connector](CONNECTOR.md) for registration, assignment, credential handling, review and rollback.
+
+## Private dashboard and tracing
+
+Run `uv run --locked --offline airsign-bot dashboard` to generate a private local HTML snapshot. See the [dashboard guide](../../docs/Maintainer-bot.md#read-a-private-dashboard) for viewing, optional public reads and cleanup. The dashboard works with [tracing](../../docs/Bot-observability.md) disabled. The default is `AIRSIGN_BOT_TRACE=off`. Only `off`, `counts` and `local` are accepted, with exact spelling. Invalid values stop the command before it runs. Before reverting this milestone, remove any generated dashboard and trace files using the documented deletion commands. No schema migration is needed.
