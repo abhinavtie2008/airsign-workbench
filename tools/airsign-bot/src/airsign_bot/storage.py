@@ -62,6 +62,24 @@ MIGRATIONS = (
         PRIMARY KEY(repo, scope, key)
     );
     """,
+    """
+    CREATE TABLE agents(
+        agent TEXT PRIMARY KEY, owner INTEGER NOT NULL, consent TEXT NOT NULL,
+        profile TEXT NOT NULL, repo INTEGER NOT NULL REFERENCES repositories(id)
+    );
+    CREATE TABLE assignments(
+        run TEXT PRIMARY KEY, agent TEXT NOT NULL REFERENCES agents(agent) ON DELETE CASCADE,
+        brief TEXT NOT NULL, context TEXT NOT NULL, status TEXT NOT NULL,
+        expires INTEGER NOT NULL, ticket TEXT UNIQUE, deadline INTEGER, session TEXT
+    );
+    CREATE TABLE reservations(
+        path TEXT PRIMARY KEY, run TEXT NOT NULL REFERENCES assignments(run) ON DELETE CASCADE
+    );
+    CREATE TABLE reports(
+        run TEXT NOT NULL REFERENCES assignments(run) ON DELETE CASCADE,
+        kind TEXT NOT NULL, payload TEXT NOT NULL, UNIQUE(run,kind,payload)
+    );
+    """,
 )
 
 # Only closed schemas can cross the persistence boundary.
@@ -97,7 +115,7 @@ def migrate(db: sqlite3.Connection) -> None:
             for statement in migration.split(";"):
                 if statement.strip():
                     db.execute(statement)
-        db.execute("PRAGMA user_version=4")
+        db.execute(f"PRAGMA user_version={len(MIGRATIONS)}")
 
 
 @contextmanager
