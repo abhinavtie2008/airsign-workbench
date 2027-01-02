@@ -39,3 +39,15 @@
 - [ ] Checked for secrets and private data
 - [ ] Dependency changes include both `pyproject.toml` and `uv.lock`
 - [ ] Stacked PR: the parent PR is named above
+
+
+## Independent review
+
+- [ ] This PR has an independent human reviewer.
+- [ ] The reviewer is different from the PR author.
+- [ ] The reviewer has submitted a formal APPROVED review.
+- [ ] The approval applies to the latest reviewable changes.
+- [ ] Maintainer-authored PRs have received independent approval.
+- [ ] Required CI checks have passed.
+- [ ] No routine review bypass was used.
+  
