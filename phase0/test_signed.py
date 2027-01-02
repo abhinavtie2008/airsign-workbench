@@ -19,6 +19,7 @@ from . import recovery, restricted, signed
 from .fixture import MANDATE, NEW, SOURCE, fixture, verify
 from .restricted import project
 from .reviewers import Roster, identity
+from .summary import describe
 
 
 class SignedTests(unittest.TestCase):
@@ -268,6 +269,23 @@ class SignedTests(unittest.TestCase):
         self.assertEqual(self.events()[-2:], ["approved", "observed_after"])
         self.assertEqual(self.pending.outcome, "observed_after")
         self.assertEqual(self.roster.recover(), [])
+
+    def test_controller_observation_summary_is_neutral(self):
+        def slow(repo, fixed=False):
+            if fixed:
+                raise subprocess.TimeoutExpired("test", 10)
+            return verify(repo, fixed)
+
+        with patch.object(restricted, "verify", slow):
+            self.assertFalse(self.pending.apply(self.signature))
+        request_id = json.loads(self.pending.message)["run"]
+        out = describe(self.roster.history(request_id))
+        self.assertIn(
+            "At the time of observation, the file matched the proposed content", out
+        )
+        self.assertNotIn("Recovery", out)
+        self.assertNotIn("applied and verified", out)
+        self.assertIn("cannot establish who changed the file", out)
 
     def test_partial_write_is_recorded_as_conflict(self):
         def partial(original, work, **kwargs):

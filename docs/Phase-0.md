@@ -336,7 +336,7 @@ The tool reported success.
 File check found a mismatch with the expected state.
 ```
 
-The summary describes existing evidence. It performs no new checks, edits or recovery. A missing tool report or file check leaves the outcome uncertain. A recovery observation describes the content found later and cannot identify who wrote it. Exit status 0 means the lookup found events, even if the action was blocked. Omit `--summary` for the original JSON rows.
+The summary describes existing evidence. It performs no new checks, edits or recovery. A missing tool report or file check leaves the outcome uncertain. A recorded observation describes the file at the time of observation and cannot identify who changed it. Exit status 0 means the lookup found events, even if the action was blocked. Omit `--summary` for the original JSON rows.
 
 ### Browse recent activity
 
@@ -359,7 +359,7 @@ uv run --locked --offline python -m phase0.signed history --recent 5 --attention
 
 This shows up to five matching actions in the current workspace, most recently updated first. Filtering happens before the limit, so later successful actions cannot hide an older refusal. Omit the number to see up to ten matches.
 
-The list includes blocks, refusals, tool errors, file mismatches, missing results and recovery observations. It omits verified scratch edits, checks showing unchanged files and verified signed applications unless a tool reported an error. A recovery observation alone cannot establish who made a change. An intentional policy denial can appear here even when the gate worked as intended.
+The list includes blocks, refusals, tool errors, file mismatches, missing results and observations. It omits verified scratch edits, checks showing unchanged files and verified signed applications unless a tool reported an error. An observation alone cannot establish who made a change. An intentional policy denial can appear here even when the gate worked as intended.
 
 Use `history --action ID --summary` to inspect a match. This view neither retries actions nor grants approvals. An empty result applies only to recorded activity.
 

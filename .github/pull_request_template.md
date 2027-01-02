@@ -39,3 +39,4 @@
 - [ ] Checked for secrets and private data
 - [ ] Dependency changes include both `pyproject.toml` and `uv.lock`
 - [ ] Stacked PR: the parent PR is named above
+- [ ] Requested review from a code owner other than me
