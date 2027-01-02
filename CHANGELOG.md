@@ -6,12 +6,12 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Compare local OSV and pip-audit evidence by revision and lockfile (#126).
 - Report each `airsign test-fixture` sandbox prerequisite as present or missing in `airsign doctor` text and JSON output (#68).
 
 ### Changed
 
 - Require a claim comment before assignment and link it in each PR (#91).
-- Compare local OSV and pip-audit evidence by revision and lockfile (#126).
 - Start every contribution with an issue and use the new setup, ownership and architecture guide (#81).
 - The protected-read experiment can now check a single Claude Messages proposal with explicit opt-in. Offline runs use a synthetic response (#55).
 - Clarified independent code-review requirements, including for maintainer-authored pull requests (#97).
@@ -25,6 +25,8 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Coordinate scoped local MCP agents and compare their task handoffs (#116).
+- Explain maintainer action policy and test single-use approvals with an offline simulator (#114).
 - Prepare local inbox reports, issue and PR checks, and Discussion drafts (#109).
 - Add read-only Workbench sync, local source search and relationship lookup (#107).
 - Validate the maintainer tool in CI and add an internal local event ledger (#105).

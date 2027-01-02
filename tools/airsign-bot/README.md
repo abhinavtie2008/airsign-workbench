@@ -15,7 +15,7 @@ Logging defaults to off. Set `AIRSIGN_BOT_LOG=json` to emit one local success ev
 
 ## Local dependency findings
 
-See [compare scanner results](FINDINGS.md) to group structured OSV and pip-audit output from the same Workbench revision.
+Use `airsign-bot findings` as described in [compare scanner results](FINDINGS.md) to group structured OSV and pip-audit output from the same Workbench revision.
 
 ## Verification
 
@@ -111,3 +111,11 @@ Substitute an existing Discussion number. Discussion commands always require Git
 ### Local state and rollback
 
 Schema 4 stores inbox fingerprints and previously reviewed commit IDs. No report body is stored. Earlier versions reject this schema. Close cache connections and preserve a private backup before upgrading. For rollback, revert the milestone and restore a pre-upgrade database or rebuild an empty cache as described above. No hosted change needs reversal.
+
+## Maintainer policy
+
+Run `airsign-bot policy explain` offline to see operation levels and the default denial rule. Live writes are disabled. See the [policy and recovery contract](POLICY.md) for the two synthetic execution cases, review requirements and limits.
+
+## Local MCP client
+
+See [Local agent connector](CONNECTOR.md) for registration, assignment, credential handling, review and rollback.

@@ -4,7 +4,10 @@ version = "0.1.0.dev0"
 description = "Offline maintainer diagnostics for AirSign Workbench"
 requires-python = ">=3.12"
 license = "Apache-2.0"
-dependencies = ["pydantic>=2.11,<3"]
+dependencies = [
+    "mcp==2.4.1",
+    "pydantic>=2.11,<3",
+]
 classifiers = ["Private :: Do Not Upload"]
 
 [project.scripts]

@@ -27,7 +27,7 @@ class Advisory(Strict):
     path: Lock
     advisory: Text
     package: Text
-    version: Text
+    version: str
 
 
 class Summary(Strict):
@@ -38,11 +38,12 @@ class Summary(Strict):
 
 class Vulnerability(BaseModel):
     id: Text
+    aliases: list[Text] = Field(default_factory=list, max_length=64)
 
 
 class Package(BaseModel):
     name: Text
-    version: Text | None = None
+    version: str | None = None
     vulns: list[Vulnerability] | None = None
     skip_reason: str | None = None
 
@@ -71,6 +72,45 @@ def reject_constant(value: str) -> None:
     raise ValueError("invalid JSON constant")
 
 
+def normalize_aliases(rows: list[Row]) -> dict[tuple[str, str, str, str], list[str]]:
+    """Resolve connected aliases only within one inventory, package and version."""
+    buckets: dict[tuple[str, str, str], list[Row]] = {}
+    for row in rows:
+        buckets.setdefault((row["path"], row["package"], row["version"]), []).append(
+            row
+        )
+    aliases: dict[tuple[str, str, str, str], list[str]] = {}
+    for key, entries in buckets.items():
+        graph: dict[str, set[str]] = {}
+        for entry in entries:
+            name = entry["advisory"]
+            graph.setdefault(name, set())
+            for alias in entry["aliases"]:
+                graph[name].add(alias)
+                graph.setdefault(alias, set()).add(name)
+        canonical: dict[str, str] = {}
+        for name in sorted(graph):
+            if name in canonical:
+                continue
+            pending = [name]
+            members = []
+            while pending:
+                node = pending.pop()
+                if node in canonical:
+                    continue
+                canonical[node] = name
+                members.append(node)
+                pending.extend(graph[node])
+            aliases[(*key, name)] = sorted(members)[1:]
+        for entry in entries:
+            entry["advisory"] = canonical[entry["advisory"]]
+    return aliases
+
+
+def supported(version: str) -> bool:
+    return re.fullmatch(r"[a-zA-Z0-9_.+:-]{1,128}", version) is not None
+
+
 def summarize(raw: bytes) -> dict[str, object]:
     if len(raw) > LIMIT:
         raise ValueError
@@ -91,11 +131,21 @@ def summarize(raw: bytes) -> dict[str, object]:
         for path in ("uv.lock", "tools/airsign-bot/uv.lock")
     }
 
-    def add(provider: str, path: str, advisory: str, name: str, version: str) -> None:
+    def add(
+        provider: str,
+        path: str,
+        advisory: str,
+        name: str,
+        version: str,
+        aliases: list[str] | None = None,
+    ) -> None:
         nonlocal partial
-        if "redacted" in (advisory, name, version):
+        if "redacted" in (advisory, name, version) or not supported(version):
             partial = True
             return
+        if aliases and "redacted" in aliases:
+            partial = True
+            aliases = [a for a in aliases if a != "redacted"]
         if len(rows) >= 2000:
             raise ValueError
         rows.append(
@@ -104,6 +154,7 @@ def summarize(raw: bytes) -> dict[str, object]:
                 "source": bundle.commit,
                 "path": path,
                 "advisory": advisory,
+                "aliases": aliases or [],
                 "package": re.sub(r"[-_.]+", "-", name).lower(),
                 "version": version,
             }
@@ -129,11 +180,23 @@ def summarize(raw: bytes) -> dict[str, object]:
             if pkg.skip_reason is not None or pkg.version is None or pkg.vulns is None:
                 partial = True
                 continue
+            if not supported(pkg.version):
+                partial = True
+                continue
             for vuln in pkg.vulns:
-                add("pip-audit", path, vuln.id, pkg.name, pkg.version)
+                add("pip-audit", path, vuln.id, pkg.name, pkg.version, vuln.aliases)
+    aliases = normalize_aliases(rows)
     groups = [
         {
             **item["identity"],
+            "aliases": aliases[
+                (
+                    item["identity"]["path"],
+                    item["identity"]["package"],
+                    item["identity"]["version"],
+                    item["identity"]["advisory"],
+                )
+            ],
             "providers": sorted(provider for provider, _ in item["sources"]),
         }
         for item in findings(rows)
@@ -149,8 +212,14 @@ def summarize(raw: bytes) -> dict[str, object]:
     }
 
 
-def run(env: Mapping[str, str]) -> int:
-    if env.get("CI") or env.get("GITHUB_ACTIONS") or len(sys.argv) != 1:
+def run(env: Mapping[str, str], args: list[str] | None = None) -> int:
+    args = sys.argv[1:] if args is None else args
+    usage = "Usage: airsign-bot findings < bundle.json (offline, local use only)"
+    if args in (["--help"], ["-h"]):
+        print(usage)
+        return 0
+    if env.get("CI") or env.get("GITHUB_ACTIONS") or args:
+        print(usage, file=sys.stderr)
         return 2
     try:
         print(json.dumps(summarize(sys.stdin.buffer.read(LIMIT + 1)), sort_keys=True))

@@ -85,3 +85,39 @@ def test_ambiguous_evidence_cannot_hide_findings() -> None:
     ):
         with pytest.raises(ValueError):
             summarize(raw.encode())
+
+
+def test_aliases_and_unsupported_versions() -> None:
+    package = {
+        "name": "Example-Pkg",
+        "version": "1",
+        "vulns": [
+            {"id": "PYSEC-1", "aliases": ["GHSA-1"]},
+            {"id": "GHSA-1", "aliases": ["TEST-1"]},
+        ],
+    }
+    root = {"dependencies": [package, {**package, "version": "1!2.0"}]}
+    data = {**DATA, "pip_audit": {ROOT: root, BOT: PIP}}
+    result = summarize(json.dumps(data).encode())
+    groups = result["groups"]
+    assert result["partial"] and isinstance(groups, list) and len(groups) == 2
+    match = next(g for g in groups if g["path"] == ROOT)
+    assert match["providers"] == ["OSV", "pip-audit"]
+    assert {match["advisory"], *match["aliases"]} == {"PYSEC-1", "GHSA-1", "TEST-1"}
+    assert next(g for g in groups if g["path"] == BOT)["aliases"] == []
+
+
+def test_help_and_cli(capsys: pytest.CaptureFixture[str]) -> None:
+    from airsign_bot.cli import run as cli
+
+    assert cli(["findings", "--help"], {}) == 0
+    assert "bundle.json" in capsys.readouterr().out
+    with patch("sys.stdin") as stdin:
+        assert cli(["findings"], {"CI": "true"}) == 2
+        assert "local use only" in capsys.readouterr().err
+        assert cli(["findings", "raw-marker"], {}) == 2
+        assert "raw-marker" not in capsys.readouterr().err
+        stdin.buffer.read.assert_not_called()
+        stdin.buffer.read.return_value = json.dumps(DATA).encode()
+        assert cli(["findings"], {}) == 0
+        assert json.loads(capsys.readouterr().out)["verified"] is False
