@@ -41,3 +41,15 @@ Run `airsign-bot policy explain` locally. The command reports what the bot may r
 ## Local task coordination
 
 The [local agent connector](../tools/airsign-bot/CONNECTOR.md) shares an assigned issue with a trusted MCP client and records unverified handoffs. Human review remains required.
+
+## Read a private dashboard
+
+From the installed bot environment run `airsign-bot dashboard`. Open `$XDG_STATE_HOME/airsign-bot/dashboard.html` in a browser. The default path is `~/.local/state/airsign-bot/dashboard.html`. The file shows the local OS account's task states, agent capabilities, consent and recorded requests awaiting review. Use a separate OS account or private state directory per contributor. Anyone with access to the file can read the snapshot.
+
+Run `airsign-bot dashboard --github` to include anonymous public reads of issues, blockers, open pull requests and default-branch workflows. Follow the source links for evidence. PR checks cover up to ten open PRs. Missing evidence, pagination limits or rate limits can leave the view incomplete. Release readiness always needs independent verification.
+
+The approval panel separates pending ledger records from recorded review requests and action drafts across all runs. Historical requests can include completed tasks. A missing PR check appears as unknown. Release review reports failed or interrupted, unresolved and unexamined PR gates separately from workflow results. Compare the short commit SHA on each workflow with the revision under review.
+
+The snapshot has no listener, scripts, approval controls or automatic refresh. Regenerate it and reload the browser after changes. A failed refresh can leave the previous file in place. Check its UTC timestamp. Run `airsign-bot dashboard delete --confirm` to remove it. Delete any browser or backup copies separately. Keep this file outside the checkout and published documentation.
+
+[Optional local tracing](Bot-observability.md) is independent of the dashboard.

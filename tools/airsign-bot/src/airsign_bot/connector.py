@@ -17,6 +17,7 @@ from .events import positive
 from .github import GitHub, Reader, ReadFailure, Row
 from .maintainer import rows
 from .storage import open_cache
+from .telemetry import Outcome
 from .triage import claims, criteria, labels, linked
 
 
@@ -132,7 +133,9 @@ def launch(env: Mapping[str, str]) -> NoReturn:
     os.execve(sys.executable, [sys.executable, "-I", "-m", "airsign_bot.stdio"], child)  # noqa: S606 - replace launcher with the fixed isolated module
 
 
-def local(args: list[str], env: Mapping[str, str]) -> int:
+def local(
+    args: list[str], env: Mapping[str, str], outcome: Outcome | None = None
+) -> int:
     if env.get("CI") or env.get("GITHUB_ACTIONS"):
         print("Local use only.", file=sys.stderr)
         return 2
@@ -214,6 +217,8 @@ def local(args: list[str], env: Mapping[str, str]) -> int:
         print(json.dumps(result))
         return 0
     except ReadFailure as e:
+        if outcome is not None:
+            outcome.denied = e.status == "access"
         print(e.status, file=sys.stderr)
     except (
         ValueError,
@@ -223,7 +228,9 @@ def local(args: list[str], env: Mapping[str, str]) -> int:
         sqlite3.Error,
         subprocess.SubprocessError,
         OSError,
-    ):
+    ) as error:
+        if outcome is not None:
+            outcome.denied = isinstance(error, ValueError)
         print(
             "Agent operation refused. Check login, consent, scope and conflicts.",
             file=sys.stderr,

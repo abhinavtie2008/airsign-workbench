@@ -4,7 +4,9 @@ import json
 import os
 import sqlite3
 import sys
+import time
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -14,8 +16,11 @@ from .index import Index, head
 from .maintainer import Desk, validate
 from .policy import LEVELS, VERSION, action_verdicts
 from .storage import open_cache
+from .telemetry import Outcome
 
 USAGE = """Usage: airsign-bot doctor [--json]
+       airsign-bot dashboard [--github | delete --confirm]
+       airsign-bot traces (export|delete --confirm)
        airsign-bot policy explain
        airsign-bot agent (doctor|register|assign)
        airsign-bot agent (status|connect|disconnect|cancel) RUN_ID
@@ -50,6 +55,38 @@ class Settings(BaseModel):
 
 
 def run(args: Sequence[str], env: Mapping[str, str]) -> int:
+    mode = env.get("AIRSIGN_BOT_TRACE", "off")
+    if mode not in ("off", "local", "counts"):
+        print(
+            "Invalid AIRSIGN_BOT_TRACE. Choose off, local or counts.", file=sys.stderr
+        )
+        return 1
+    outcome = Outcome()
+    if (
+        mode not in ("local", "counts")
+        or not args
+        or args[0]
+        not in {"doctor", "repo", "inbox", "issue", "pr", "discussion", "agent"}
+    ):
+        return dispatch(args, env, outcome)
+    start = time.monotonic()
+    code = dispatch(args, env, outcome)
+    with suppress(Exception):
+        Settings.load(env)
+        from .telemetry import completed
+
+        completed(
+            mode,
+            code,
+            start,
+            bool(env.get("CI") or env.get("GITHUB_ACTIONS")),
+            args,
+            outcome,
+        )
+    return code
+
+
+def dispatch(args: Sequence[str], env: Mapping[str, str], outcome: Outcome) -> int:
     if list(args) in (["-h"], ["--help"], ["doctor", "--help"]):
         print(USAGE)
         return 0
@@ -72,7 +109,8 @@ def run(args: Sequence[str], env: Mapping[str, str]) -> int:
     connector = bool(args and args[0] in {"agent", "mcp"})
     management = bool(args and args[0] in {"inbox", "issue", "pr", "discussion"})
     if (
-        not connector
+        tuple(args[:1]) not in {("traces",), ("dashboard",)}
+        and not connector
         and not management
         and not repo_command
         and list(args) not in (["doctor"], ["doctor", "--json"])
@@ -87,17 +125,25 @@ def run(args: Sequence[str], env: Mapping[str, str]) -> int:
         print("Invalid configuration. Check the target and log mode.", file=sys.stderr)
         return 1
 
+    if args and args[0] == "dashboard":
+        from .dashboard import dashboard
+
+        return dashboard(list(args[1:]), env)
+    if args and args[0] == "traces":
+        from .telemetry import manage
+
+        return manage(list(args[1:]), env)
     if connector:
         from .connector import local
 
-        return local(list(args), env)
+        return local(list(args), env, outcome)
     if management:
         if env.get("GITHUB_ACTIONS") or env.get("CI"):
             print("Local use only.", file=sys.stderr)
             return 2
-        return local_report(list(args))
+        return local_report(list(args), outcome)
     if repo_command:
-        return repository(list(args[1:]))
+        return repository(list(args[1:]), outcome)
 
     report = {
         "status": "ok",
@@ -124,7 +170,7 @@ def main() -> int:
     return run(sys.argv[1:], os.environ)
 
 
-def repository(args: list[str]) -> int:
+def repository(args: list[str], outcome: Outcome) -> int:
     try:
         with open_cache() as cache:
             index = Index(cache._db)
@@ -145,13 +191,14 @@ def repository(args: list[str]) -> int:
         print(json.dumps(result, sort_keys=True))
         return 0
     except ReadFailure as exc:
+        outcome.denied = exc.status == "access"
         print(json.dumps({"status": exc.status, "reset": exc.reset}), file=sys.stderr)
     except (ValueError, KeyError, TypeError, AttributeError, OSError, sqlite3.Error):
         print("Repository data or local cache unavailable.", file=sys.stderr)
     return 1
 
 
-def local_report(args: list[str]) -> int:
+def local_report(args: list[str], outcome: Outcome) -> int:
     opt_in = args[-1] == "--gh"
     if opt_in:
         args = args[:-1]
@@ -168,6 +215,7 @@ def local_report(args: list[str]) -> int:
         print(json.dumps(report, sort_keys=True))
         return 0
     except ReadFailure as exc:
+        outcome.denied = exc.status == "access"
         print(json.dumps({"status": exc.status, "reset": exc.reset}), file=sys.stderr)
     except (ValueError, KeyError, TypeError, AttributeError, OSError, sqlite3.Error):
         print("Incomplete repository evidence or unavailable cache.", file=sys.stderr)

@@ -495,3 +495,42 @@ def test_unavailable_check_with_its_limitation() -> None:
         }
         result = invoke(cache._db, conn, "airsign_submit_handoff", handoff)
         assert result["status"] == "reported"
+
+
+def test_dashboard_omits_tickets(tmp_path: Path) -> None:
+    from airsign_bot.dashboard import render
+
+    with open_cache() as cache:
+        c = Coordinator(cache._db, 1)
+        a = agent(c)
+        run = c.assign(brief(a), {})["run"]
+        ticket = c.control(run, "connect")["ticket"]
+        html = render(tmp_path / "airsign-bot", False)
+        assert ticket not in html and a not in html and run not in html
+        assert "implementer" in html and "invited" in html
+        with cache._db:
+            cache._db.execute("UPDATE assignments SET expires=1")
+        assert "timed out" in render(tmp_path / "airsign-bot", False)
+        assert cache._db.execute("SELECT status FROM assignments").fetchone() == (
+            "invited",
+        )
+
+
+def test_dashboard_counts_real_requests_without_payloads(tmp_path: Path) -> None:
+    from airsign_bot.agent_tools import invoke
+    from airsign_bot.dashboard import render
+
+    with open_cache() as cache:
+        c = Coordinator(cache._db, 1)
+        run = c.assign(brief(agent(c)), {})["run"]
+        conn = accept(cache._db, c.control(run, "connect")["ticket"])
+        for op in (
+            "airsign_request_review",
+            "airsign_request_action",
+            "airsign_submit_handoff",
+        ):
+            invoke(cache._db, conn, op, payloads()[op])
+        html = render(tmp_path / "airsign-bot", False)
+        assert "review 1" in html and "action drafts 1" in html
+        assert "0 local records awaiting review" in html
+        assert "create_issue" not in html and run not in html
