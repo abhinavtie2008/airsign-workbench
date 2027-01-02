@@ -39,6 +39,22 @@ MIGRATIONS = (
       FOREIGN KEY(repo,proposal_id) REFERENCES records(repo,id)
     );
     """,
+    """
+    CREATE TABLE index_head(
+        repo INTEGER PRIMARY KEY REFERENCES repositories(id),
+        branch TEXT NOT NULL, sha TEXT NOT NULL, indexed_at TEXT NOT NULL
+    );
+    CREATE TABLE indexed_files(
+        path TEXT PRIMARY KEY, blob TEXT NOT NULL,
+        repo INTEGER NOT NULL REFERENCES index_head(repo)
+    );
+    CREATE VIRTUAL TABLE passages USING fts5(path UNINDEXED, line UNINDEXED, text);
+    CREATE TABLE edges(
+        repo INTEGER NOT NULL REFERENCES index_head(repo),
+        origin TEXT NOT NULL, target TEXT NOT NULL, relation TEXT NOT NULL,
+        PRIMARY KEY(repo,origin,target,relation)
+    );
+    """,
 )
 
 # Only closed schemas can cross the persistence boundary.
@@ -74,7 +90,7 @@ def migrate(db: sqlite3.Connection) -> None:
             for statement in migration.split(";"):
                 if statement.strip():
                     db.execute(statement)
-        db.execute("PRAGMA user_version=2")
+        db.execute("PRAGMA user_version=3")
 
 
 @contextmanager
