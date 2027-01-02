@@ -145,6 +145,7 @@ class Coordinator:
     def manage(self, agent: str, op: str) -> Row:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            self.expire()
             row = self.db.execute(
                 "SELECT consent,profile FROM agents WHERE agent=? AND owner=?",
                 (agent, self.owner),
@@ -245,6 +246,49 @@ class Coordinator:
             "branch": f"feat/{brief.issue}-{run}",
             "worktree": f"work-{run}",
         }
+
+    def status(self, run: str) -> Row:
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            self.expire()
+            target = self.db.execute(
+                "SELECT brief FROM assignments JOIN agents USING(agent) WHERE owner=? AND run=? AND repo=?",
+                (self.owner, run, REPO_ID),
+            ).fetchone()
+            if not target:
+                raise ValueError("unknown task")
+            issue = Brief.model_validate_json(target[0]).issue
+            tasks: list[Row] = []
+            assessments: dict[str, set[str]] = {}
+            for key, raw, state, context, payload in self.db.execute(
+                """SELECT run,brief,status,context,payload FROM assignments JOIN agents USING(agent)
+                LEFT JOIN (SELECT run,payload FROM reports WHERE kind='submit_handoff') USING(run)
+                WHERE owner=? AND repo=? AND json_extract(brief,'$.issue')=?
+                ORDER BY run""",
+                (self.owner, REPO_ID, issue),
+            ):
+                b = Brief.model_validate_json(raw)
+                task: Row = {
+                    "run": key,
+                    "role": b.role,
+                    "status": state,
+                    "dependencies": b.dependencies,
+                    "observed": json.loads(context).get("observed"),
+                }
+                if payload:
+                    handoff = json.loads(payload)
+                    sha = handoff["commit"]
+                    assessments.setdefault(sha, set()).add(handoff["assessment"])
+                    task.update(commit=sha, assessment=handoff["assessment"])
+                tasks.append(task)
+            return {
+                "issue": issue,
+                "tasks": tasks,
+                "disagreements": sorted(
+                    k for k, v in assessments.items() if len(v) > 1
+                ),
+                "requires_human_review": True,
+            }
 
     def control(self, run: str, op: str) -> Row:
         with self.db:
