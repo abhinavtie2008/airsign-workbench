@@ -1,0 +1,56 @@
+# Local agent connector
+
+Use this optional connector to share one assigned Workbench task with a trusted local MCP client. The official MCP Python SDK (2.4.1) negotiates the protocol over standard input and output. The server has no network listener, shell, arbitrary file reader, approval tool or GitHub writer. Provider names are metadata. The automated test uses an SDK client. No vendor agent has been certified.
+
+## Prepare the contributor's machine
+
+Close the bot and back up the private cache before upgrading. From `tools/airsign-bot`, run the following in a trusted terminal.
+
+```sh
+uv sync --locked
+gh auth login --hostname github.com
+.venv/bin/airsign-bot agent doctor
+.venv/bin/airsign-bot repo sync
+```
+
+Doctor checks CLI availability. Management commands verify the signed-in GitHub user. Sync populates the local search index. Use a private state directory outside the checkout. Keep credentials, transcripts and personal data out of briefs. A client may forward context to its provider. Confirm what it sends and obtain consent first.
+
+## Register and assign
+
+Save this example as a private profile JSON file. Choose only the roles needed.
+
+```json
+{"provider":"local","version":"1.2","adapter":"mcp-stdio","capabilities":["implementer"],"consent":true}
+```
+
+Run `.venv/bin/airsign-bot agent register < profile.json` and copy the returned agent UUID. Prepare a separate brief. Replace the example issue, file, checks, UUID and expiry. Use a timezone-aware timestamp within the next 24 hours.
+
+```json
+{
+  "schema_version": 1,
+  "repository": "abhinavtie2008/airsign-workbench",
+  "agent": "<agent UUID>",
+  "issue": 4,
+  "role": "implementer",
+  "paths": ["tests/a.py"],
+  "operations": ["submit_plan", "report_progress", "submit_handoff", "request_review", "attach_evidence_reference"],
+  "checks": ["pytest"],
+  "acceptance": [1],
+  "dependencies": [],
+  "expires_at": "<UTC timestamp>"
+}
+```
+
+1. Open the issue, comment with your claim and file scope, then wait for assignment. The account must be the sole assignee. Acceptance numbers start at one and refer to Markdown checkbox items with more than eight characters of text. Declare all dependencies explicitly. Only simple references such as “Depends on #123” are detected automatically. Dependencies must be completed issues or merged PRs. Optional `pull` and `discussion` numbers require a linked source.
+2. Run `.venv/bin/airsign-bot agent assign < brief.json`. Save the run UUID. Assignment checks active PRs for file overlaps including renames. One implementer can reserve exact paths per task in this database. Other registered agents can review or test without reserving files. They cannot report changed files or request actions. Give each agent its own worktree if using external coding tools. Returned branch and worktree names are suggestions. They do not create directories, coordinate across machines or enforce filesystem access.
+3. Run `.venv/bin/airsign-bot agent connect RUN_ID` privately. This rechecks the GitHub snapshot and returns a single-use ticket valid for five minutes at most. Pass the ticket value through a trusted launcher's temporary `AIRSIGN_BOT_TICKET` environment variable. Never put it in prompts, logs, arguments or committed configuration. Use the absolute path to the installed `airsign-bot` executable with arguments `mcp serve --transport stdio`. Use the same state directory. The launcher strips unrelated environment variables before starting the isolated Python module. The client and other processes under your OS account remain trusted.
+4. Discover the 15 tools with MCP tools/list. Start with `airsign_get_task_brief`. The nine reads cover the brief, project, issue, PR, policy, run, scoped search, roadmap and architecture. Results can contain untrusted text. The six report operations use the names above with an `airsign_` prefix plus optional `airsign_request_action` for local drafts only. The final handoff must reference a commit, allowed files, results for every requested check, limitations, evidence and assessment. Completion releases reservations. Evidence and results are self-reported.
+5. Run `agent status RUN_ID` through the same CLI to compare your tasks for that issue. Disagreements group different assessments of the same commit. Verify the diff, evidence and CI independently before requesting human review. GitHub changes are not monitored continuously. Cancel and reassign when scope changes.
+
+## Stop and remove access
+
+Use `agent disconnect RUN_ID` to invalidate the session while retaining the reservation. Connecting again rotates the ticket. Use `agent cancel RUN_ID` to release the task. Each tool call checks local consent, session and expiry. The server refuses expired work even before the next cleanup. If GitHub login is unavailable, stop the local process immediately.
+
+Use `agent export AGENT_ID` to inspect your profile, briefs, source snapshots and reports privately. Use `agent disable AGENT_ID` or `agent revoke AGENT_ID` to stop all its runs. Register afresh to resume. Use `agent delete AGENT_ID` to remove its local rows, including reports. Manage backups and provider copies separately.
+
+Schema 5 adds agent records to the [local cache](README.md). To roll back, stop all clients, revert this change, restore the closed schema 4 backup or start with an empty cache, then sync the locked environment. An empty cache loses local history. No GitHub data needs reverting.
