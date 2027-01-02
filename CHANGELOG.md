@@ -6,6 +6,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Prepare a private Workbench GitHub App registration and validate a read-only setup snapshot offline (#128).
 - Report each `airsign test-fixture` sandbox prerequisite as present or missing in `airsign doctor` text and JSON output (#68).
 
 ### Changed
