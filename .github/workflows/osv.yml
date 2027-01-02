@@ -1,7 +1,7 @@
 name: OSV lockfile scan
 on:
   pull_request:
-    paths: [uv.lock, pyproject.toml, .github/workflows/osv.yml]
+    paths: [uv.lock, pyproject.toml, tools/airsign-bot/uv.lock, tools/airsign-bot/pyproject.toml, .github/workflows/osv.yml]
   push:
     branches: [main]
   schedule:
@@ -16,31 +16,60 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: uv.lock
+          sparse-checkout: |
+            /uv.lock
+            /tools/airsign-bot/uv.lock
           sparse-checkout-cone-mode: false
       - name: Scan only the locked dependency inventory
         env:
           OSV_SHA: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
         run: |
-          test -f uv.lock && test ! -L uv.lock || exit 2
           work=$(mktemp -d)
+          for path in tools tools/airsign-bot uv.lock tools/airsign-bot/uv.lock; do
+            test ! -L "$path" || exit 2
+          done
+          test -f uv.lock && test -f tools/airsign-bot/uv.lock || exit 2
+          mkdir -p "$work/tools/airsign-bot"
           cp uv.lock "$work/uv.lock"
+          cp tools/airsign-bot/uv.lock "$work/tools/airsign-bot/uv.lock"
           cd "$work"
           curl -fsSL -o scanner https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
           echo "$OSV_SHA  scanner" | sha256sum -c -
           chmod +x scanner
-          status=0
-          ./scanner scan source --lockfile uv.lock --format table > report.txt 2>&1 || status=$?
-          case "$status" in
-            0) outcome="No findings" ;;
-            1) outcome="Vulnerabilities reported. Compare with pip-audit before triage." ;;
-            *) outcome="Incomplete scan. Inspect the scanner log." ;;
-          esac
-          echo "### OSV scan of uv.lock" >> "$GITHUB_STEP_SUMMARY"
-          echo "$outcome See the job log for details." >> "$GITHUB_STEP_SUMMARY"
-          marker=$(cat /proc/sys/kernel/random/uuid)
-          echo "::stop-commands::$marker"
-          cat report.txt
-          echo
-          echo "::$marker::"
-          exit "$status"
+          diagnostics() {
+            local stop
+            stop=$(cat /proc/sys/kernel/random/uuid)
+            printf 'Scanner exit %s for %s (first 8192 bytes of stderr)\n' "$status" "$path"
+            printf '::stop-commands::%s\n' "$stop"
+            LC_ALL=C head -c 8192 scanner.log | LC_ALL=C tr -cd '\11\12\40-\176'
+            printf '\n::%s::\n' "$stop"
+          }
+          result=0
+          for path in uv.lock tools/airsign-bot/uv.lock; do
+            status=0
+            ./scanner scan source --lockfile "$path" --format json > report.json 2> scanner.log || status=$?
+            case "$status" in
+              0|1) ;;
+              *) diagnostics; echo "Incomplete scan for $path (exit $status)" >> "$GITHUB_STEP_SUMMARY"; result=2; continue ;;
+            esac
+            if ! jq -ce --arg path "$path" '
+              def field: if type=="string" and test("^[A-Za-z0-9_.+:-]{1,128}$") then . else "redacted" end;
+              if (.results|type)!="array" then error("missing results") else
+                [.results[] | if (.packages|type)!="array" then error("missing packages") else .packages[] end
+                  | . as $pkg | if (.vulnerabilities|type)!="array" then error("invalid vulnerabilities") else .vulnerabilities[] end |
+                  {provider:"OSV",path:$path,advisory:(.id|field),package:($pkg.package.name|field),version:($pkg.package.version|field)}]
+                | unique | {path:$path,count:length,findings:.[0:50]} end
+            ' report.json > findings.json 2>/dev/null; then
+              diagnostics
+              echo "Invalid report for $path" >> "$GITHUB_STEP_SUMMARY"; result=2; continue
+            fi
+            count=$(jq .count findings.json)
+            if [[ "$status" == 1 && "$count" == 0 ]]; then
+              diagnostics
+              echo "Unclassified results for $path" >> "$GITHUB_STEP_SUMMARY"; result=2; continue
+            fi
+            echo "OSV $path — $count findings (up to 50 in job log)" >> "$GITHUB_STEP_SUMMARY"
+            cat findings.json
+            if [[ "$count" != 0 && "$result" == 0 ]]; then result=1; fi
+          done
+          exit "$result"

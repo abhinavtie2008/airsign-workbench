@@ -171,6 +171,8 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check "uv==$UV_VERSION"
           uvx zizmor==1.34.0 --offline .github
+      - name: Exercise watcher and scanner with offline fixtures
+        run: node --test scripts/test-maintainer-workflows.mjs
       - name: ShellCheck
         run: shellcheck scripts/*.sh tools/airsign-bot/check-wheel.sh
 
