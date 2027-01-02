@@ -42,11 +42,11 @@ def test_migration(path: Path) -> None:
             assert cache._db.execute("PRAGMA foreign_keys").fetchone() == (1,)
             assert cache._db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
             assert cache._db.execute("SELECT count(*) FROM receipts").fetchone() == (0,)
-        assert db.execute("PRAGMA user_version").fetchone() == (2,)
-        db.execute("PRAGMA user_version=3")
+        assert db.execute("PRAGMA user_version").fetchone() == (3,)
+        db.execute("PRAGMA user_version=4")
         with pytest.raises(ValueError):
             migrate(db)
-        assert db.execute("PRAGMA user_version").fetchone() == (3,)
+        assert db.execute("PRAGMA user_version").fetchone() == (4,)
     finally:
         db.close()
 
@@ -156,3 +156,22 @@ def test_relative_path(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", "relative")
     with pytest.raises(ValueError), open_cache():
         pytest.fail("opened relative path")
+
+
+def test_upgrade_from_ledger(path: Path) -> None:
+    path.parent.mkdir(mode=0o700)
+    db = sqlite3.connect(path)
+    try:
+        db.executescript(MIGRATIONS[0] + MIGRATIONS[1])
+        db.execute("PRAGMA user_version=2")
+        db.execute(
+            "INSERT INTO records VALUES(?,?,?,?)",
+            (d.REPO_ID, "draft", "ActionProposal", "{}"),
+        )
+        db.execute("INSERT INTO receipts VALUES(?,?,?)", (d.REPO_ID, "event", "draft"))
+        db.commit()
+        migrate(db)
+        assert db.execute("SELECT proposal_id FROM receipts").fetchone() == ("draft",)
+        assert db.execute("SELECT count(*) FROM passages").fetchone() == (0,)
+    finally:
+        db.close()

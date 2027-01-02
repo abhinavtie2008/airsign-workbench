@@ -2,13 +2,21 @@
 
 import json
 import os
+import sqlite3
 import sys
 from collections.abc import Mapping, Sequence
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-USAGE = "Usage: airsign-bot doctor [--json]"
+from .github import GitHub, Reader, ReadFailure
+from .index import Index, head
+from .storage import open_cache
+
+USAGE = """Usage: airsign-bot doctor [--json]
+       airsign-bot repo (sync|status) [--gh]
+       airsign-bot repo search PHRASE [PATH_PREFIX]
+       airsign-bot repo links NODE"""
 TARGET = "AIRSIGN_BOT_REPOSITORY"
 IDENTITY = "AIRSIGN_BOT_REPOSITORY_ID"
 LOG = "AIRSIGN_BOT_LOG"
@@ -32,7 +40,8 @@ def run(args: Sequence[str], env: Mapping[str, str]) -> int:
     if list(args) in (["-h"], ["--help"], ["doctor", "--help"]):
         print(USAGE)
         return 0
-    if list(args) not in (["doctor"], ["doctor", "--json"]):
+    repo_command = tuple(args[:1]) == ("repo",)
+    if not repo_command and list(args) not in (["doctor"], ["doctor", "--json"]):
         print(USAGE, file=sys.stderr)
         return 2
 
@@ -42,6 +51,9 @@ def run(args: Sequence[str], env: Mapping[str, str]) -> int:
         # Never serialize exception details, arguments or raw environment values.
         print("Invalid configuration. Check the target and log mode.", file=sys.stderr)
         return 1
+
+    if repo_command:
+        return repository(list(args[1:]))
 
     report = {
         "status": "ok",
@@ -66,3 +78,30 @@ def run(args: Sequence[str], env: Mapping[str, str]) -> int:
 
 def main() -> int:
     return run(sys.argv[1:], os.environ)
+
+
+def repository(args: list[str]) -> int:
+    try:
+        with open_cache() as cache:
+            index = Index(cache._db)
+            if args in (["sync"], ["status"], ["sync", "--gh"], ["status", "--gh"]):
+                reader = Reader(GitHub.local() if "--gh" in args else GitHub())
+                result = (
+                    index.sync(reader)
+                    if args[0] == "sync"
+                    else index.status(head(reader))
+                )
+            elif len(args) in (2, 3) and args[0] == "search":
+                result = index.search(args[1], args[2] if len(args) == 3 else "")
+            elif len(args) == 2 and args[0] == "links":
+                result = {**index.status(), "edges": index.neighbors(args[1])}
+            else:
+                print(USAGE, file=sys.stderr)
+                return 2
+        print(json.dumps(result, sort_keys=True))
+        return 0
+    except ReadFailure as exc:
+        print(json.dumps({"status": exc.status, "reset": exc.reset}), file=sys.stderr)
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, sqlite3.Error):
+        print("Repository data or local cache unavailable.", file=sys.stderr)
+    return 1
