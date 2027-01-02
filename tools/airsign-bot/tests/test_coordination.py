@@ -463,6 +463,10 @@ def test_report_history() -> None:
     [
         {"tests": [{"check": "pytest", "result": "failed"}]},
         {"limitations": ["none_reported", "unresolved_risk"]},
+        {
+            "tests": [{"check": "pytest", "result": "unavailable"}],
+            "limitations": ["none_reported"],
+        },
     ],
 )
 def test_contradictory_handoff(change: dict[str, object]) -> None:
@@ -475,3 +479,19 @@ def test_contradictory_handoff(change: dict[str, object]) -> None:
         handoff = {**payloads()["airsign_submit_handoff"], **change}
         with pytest.raises(ValueError):
             invoke(cache._db, conn, "airsign_submit_handoff", handoff)
+
+
+def test_unavailable_check_with_its_limitation() -> None:
+    from airsign_bot.agent_tools import invoke
+
+    with open_cache() as cache:
+        c = Coordinator(cache._db, 1)
+        run = c.assign(brief(agent(c)), {})["run"]
+        conn = accept(cache._db, c.control(run, "connect")["ticket"])
+        handoff = {
+            **payloads()["airsign_submit_handoff"],
+            "tests": [{"check": "pytest", "result": "unavailable"}],
+            "limitations": ["incomplete_checks"],
+        }
+        result = invoke(cache._db, conn, "airsign_submit_handoff", handoff)
+        assert result["status"] == "reported"

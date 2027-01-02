@@ -58,9 +58,12 @@ class Handoff(Contract):
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
-        failed = any(t.result == "failed" for t in self.tests)
-        if (self.assessment == "ready" and failed) or (
-            "none_reported" in self.limitations and len(set(self.limitations)) > 1
+        results = {t.result for t in self.tests}
+        none = "none_reported" in self.limitations
+        if (
+            (self.assessment == "ready" and "failed" in results)
+            or (none and len(set(self.limitations)) > 1)
+            or (none and "unavailable" in results)
         ):
             raise ValueError("contradictory handoff")
         return self
