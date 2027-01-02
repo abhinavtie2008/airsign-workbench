@@ -27,3 +27,9 @@ From the tool directory, run `uv run --locked --offline airsign-bot repo sync` t
 After sync, try `airsign-bot repo search "assignment" CONTRIBUTING.md` for commit-linked results or `airsign-bot repo links pr:104` for related records. Both operate offline and report unknown freshness until you check the live branch separately.
 
 See [access, limits and rollback](../tools/airsign-bot/README.md#inspect-the-public-workbench-repository). Event workflows remain disabled.
+
+## Review repository activity locally
+
+Run `airsign-bot inbox` for a maintainer summary, then `airsign-bot inbox --changes` to see changed attention items. Use `airsign-bot issue triage --number 103` or `airsign-bot pr review --number 104` to inspect a source. These commands contact GitHub and produce private local reports.
+
+For an authenticated seven-day Discussion summary, run `gh auth login` and then `airsign-bot discussion community-report`. The assistant can prepare drafts. It cannot post, assign, approve or merge. Verify links, revision and coverage before acting. See the [local maintainer guide](../tools/airsign-bot/README.md#local-maintainer-inbox) for limitations and schema 4 rollback.

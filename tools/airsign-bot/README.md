@@ -75,3 +75,35 @@ Search and links work offline. Search matches a case-sensitive literal phrase at
 The [event fixtures](EVENTS.md) remain disabled. Reconciliation compares fresh records and paginated markers with the expected source, actor and body. It never submits a change. Missing evidence after an attempted submission requires manual review.
 
 To roll back, close all cache users and archive the private database together with its WAL and SHM files before reverting. The previous tool refuses schema 3. Restore a pre-upgrade backup or start with an empty cache. Deleting the cache loses local drafts and receipts.
+
+## Local maintainer inbox
+
+Run these commands in a trusted local shell after setup. Use the installed executable or prefix each invocation with `uv run --locked --offline`. The uv flag only affects dependency resolution. All reports below read GitHub. They refuse to run when CI or GITHUB_ACTIONS is set. Keep stdout private. Reports can contain untrusted excerpts, proposed replies and review notes.
+
+```sh
+airsign-bot inbox
+airsign-bot inbox --changes
+airsign-bot issue triage --number 103
+airsign-bot issue similar --number 103
+airsign-bot issue starter documentation
+airsign-bot pr review --number 104
+airsign-bot discussion inspect --number 1
+airsign-bot discussion summarize --number 1
+airsign-bot discussion draft-answer --number 1
+airsign-bot discussion draft-issue --number 1
+airsign-bot discussion community-report
+```
+
+Substitute an existing Discussion number. Discussion commands always require GitHub CLI authentication. For inbox, issue and PR reports, append `--gh` to use that credential instead of anonymous REST. Inbox and issue reports can then include Discussions. The bot needs read access only. It never requests privileged scanner details. No automatic triggers, publication, cloud model or remote state.
+
+### Reading the output
+
+- **Inbox.** Inspect blockers, possible competing claims, unanswered issues, out-of-date approvals and required check results. Each row identifies evidence, revision and a human next step. The changes flag filters the items list against the last successful observations. Summary fields remain visible. Anonymous and authenticated views have separate histories. Incomplete reads do not clear prior rows. Check the completeness fields before drawing conclusions.
+- **Issues.** Title overlap suggests related work. Confirm with the original authors. Scope, handoff and dependency detection use wording and current GitHub records. Missing or ambiguous history requires human confirmation. Starter recommendations match explicit interests against issue titles. Check comments and wait for assignment. The optional advisor interface accepts validated suggestions only. No model is connected.
+- **PRs.** The seven perspectives are a checklist for independent review. Check the target and revision before relying on a result. Patch counts reveal some omissions. Assertion matching cannot establish correctness. Inline annotation grouping uses matching fingerprints and available producer baselines. Unknown evidence stays unknown. The owner reader handles the repository's current wildcard rule. More complex ownership rules require manual review. No PR code runs. Repeated patch analysis is cached only within the current process.
+- **Discussions.** All seven Workbench categories are supported. Setup guidance requires a matching indexed citation. Run repo sync first and confirm freshness with repo status. Summaries are bounded quotes. Weekly reports use the last seven days of activity. Nested replies can leave coverage partial. The only exact command names recognized after `/airsign ` are help, summarize, explain, similar, draft-answer, draft-issue and community-report. A recognized comment never starts a command. Bot comments are ignored. Drafts are regenerated from reads and never stored. Discard any exported draft after source changes.
+- **Workflow evidence.** CI, dependency checks, CodeQL, Scorecard, Linux trials, docs and release signals refer to runs or checks. A status does not prove the absence of vulnerabilities. OSV offers text logs only. The combined secrets and audit job cannot establish which step failed. Optional main-only Codecov uploads cannot provide changed-file PR coverage. Failure watcher links require the bot author, run and short SHA. Release summaries list merged PR links since the latest available published release. No draft release is requested.
+
+### Local state and rollback
+
+Schema 4 stores inbox fingerprints and previously reviewed commit IDs. No report body is stored. Earlier versions reject this schema. Close cache connections and preserve a private backup before upgrading. For rollback, revert the milestone and restore a pre-upgrade database or rebuild an empty cache as described above. No hosted change needs reversal.

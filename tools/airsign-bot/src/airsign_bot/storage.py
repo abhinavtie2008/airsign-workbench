@@ -55,6 +55,13 @@ MIGRATIONS = (
         PRIMARY KEY(repo,origin,target,relation)
     );
     """,
+    """
+    CREATE TABLE advisory_state(
+        repo INTEGER NOT NULL REFERENCES repositories(id),
+        scope TEXT NOT NULL, key TEXT NOT NULL, fingerprint TEXT NOT NULL,
+        PRIMARY KEY(repo, scope, key)
+    );
+    """,
 )
 
 # Only closed schemas can cross the persistence boundary.
@@ -90,7 +97,7 @@ def migrate(db: sqlite3.Connection) -> None:
             for statement in migration.split(";"):
                 if statement.strip():
                     db.execute(statement)
-        db.execute("PRAGMA user_version=3")
+        db.execute("PRAGMA user_version=4")
 
 
 @contextmanager
