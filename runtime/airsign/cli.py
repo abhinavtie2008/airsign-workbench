@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 
+from .linux_sandbox import sandbox_prerequisites
 from .workspace_cli import init, sessions
 
 app = typer.Typer(
@@ -46,10 +47,12 @@ def doctor(
 ) -> None:
     """Check the local installation and Git availability without an agent."""
     git = shutil.which("git") is not None
+    sandbox = sandbox_prerequisites()
     report = {
         "version": version("airsign-workbench"),
         "python": platform.python_version(),
         "git_on_path": git,
+        "sandbox_prerequisites": sandbox,
         "protected_mode": False,
     }
     if as_json:
@@ -62,6 +65,15 @@ def doctor(
             if git
             else "Git missing. Install Git and add it to PATH."
         )
+        typer.echo("Sandbox prerequisites for test-fixture:")
+        for label, key in (
+            ("/usr/bin/bwrap", "bwrap"),
+            ("/usr/bin/python3.13", "python3.13"),
+            ("libseccomp.so.2", "libseccomp"),
+            ("x86-64 library paths", "x86_64_library_paths"),
+            ("user namespaces", "user_namespaces"),
+        ):
+            typer.echo(f"  {label}: {'present' if sandbox[key] else 'missing'}")
         typer.echo("Protected mode is disabled in this development build.")
     if not git:
         raise typer.Exit(code=1)

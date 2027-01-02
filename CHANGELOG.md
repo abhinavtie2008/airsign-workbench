@@ -4,6 +4,10 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ## Unreleased
 
+### Added
+
+- Report each `airsign test-fixture` sandbox prerequisite as present or missing in `airsign doctor` text and JSON output (#68).
+
 ### Changed
 
 - Require a claim comment before assignment and link it in each PR (#91).
