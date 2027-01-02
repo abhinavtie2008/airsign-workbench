@@ -21,7 +21,7 @@ uv run --offline --locked python scripts/check.py
 bash scripts/check-wheel.sh
 ```
 
-Use `airsign doctor --json` inside the environment for machine-readable results. The command reports the installed version, Python version and whether Git is on PATH. It returns exit 1 if Git is missing. No agent CLI, model account or API key is required.
+Use `airsign doctor --json` inside the environment for machine-readable results. The command reports the installed version, Python version and whether Git is on PATH. It also reports each prerequisite for `airsign test-fixture` as present or missing: `/usr/bin/bwrap`, `/usr/bin/python3.13`, libseccomp, the x86-64 library paths and user namespaces. Missing sandbox prerequisites do not change the exit status. The command returns exit 1 if Git is missing. The check launches no agent, starts no process and writes nothing to the workspace. No agent CLI, model account or API key is required.
 
 The project name is `airsign-workbench`. The package and executable are both `airsign`. See [contributor setup](CONTRIBUTING.md) for packaging and CI details.
 

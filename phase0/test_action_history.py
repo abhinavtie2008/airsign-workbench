@@ -142,14 +142,17 @@ class ActionHistoryTests(unittest.TestCase):
             self.assertIn("reason is unknown", out)
             self.assertNotIn("PRIVATE_SAMPLE", out)
 
-    def test_signed_approval_and_recovery(self):
+    def test_signed_approval_and_observation(self):
         rows = [
             dict(action="fixture.normalize_whitespace.v1", event=e)
             for e in ("requested", "approved")
         ]
         self.assertIn("No edit outcome", describe(rows))
         out = describe([*rows, dict(event="observed_after")])
-        self.assertIn("Recovery found the proposed content", out)
+        self.assertIn(
+            "At the time of observation, the file matched the proposed content", out
+        )
+        self.assertNotIn("Recovery", out)
         self.assertNotIn("applied and verified", out)
         self.assertIn("cannot establish", out)
 

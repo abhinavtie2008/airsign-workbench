@@ -4,11 +4,16 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ## Unreleased
 
+### Added
+
+- Report each `airsign test-fixture` sandbox prerequisite as present or missing in `airsign doctor` text and JSON output (#68).
+
 ### Changed
 
 - Require a claim comment before assignment and link it in each PR (#91).
 - Start every contribution with an issue and use the new setup, ownership and architecture guide (#81).
 - The protected-read experiment can now check a single Claude Messages proposal with explicit opt-in. Offline runs use a synthetic response (#55).
+- Clarified independent code-review requirements, including for maintainer-authored pull requests (#97).
 
 ### Fixed
 
