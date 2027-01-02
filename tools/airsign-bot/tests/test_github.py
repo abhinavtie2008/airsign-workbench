@@ -127,3 +127,31 @@ def test_graphql() -> None:
         reader(graph()).discussions("comments")
     with pytest.raises(ReadFailure):
         reader(Response(200, {})).discussions("categories")
+
+
+def test_graphql_transport() -> None:
+    with (
+        patch("shutil.which", return_value="/usr/bin/gh"),
+        patch("subprocess.run") as auth,
+        patch("http.client.HTTPSConnection") as client,
+    ):
+        auth.return_value.returncode = 0
+        auth.return_value.stdout = b"synthetic"
+        transport = GitHub.local()
+        response = client.return_value.getresponse.return_value
+        response.status = 200
+        import json
+
+        response.read.side_effect = [
+            json.dumps(META).encode(),
+            json.dumps(graph().data).encode(),
+        ]
+        assert Reader(transport).discussions("categories").complete
+        assert client.return_value.request.call_args.args[:2] == ("POST", "/graphql")
+        with pytest.raises(ReadFailure):
+            transport("/../../user", None)
+    assert (
+        not reader(Response(200, {"workflow_runs": [], "total_count": 4}))
+        .rest("runs")
+        .complete
+    )

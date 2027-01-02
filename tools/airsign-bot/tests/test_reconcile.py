@@ -63,3 +63,31 @@ def test_replay() -> None:
     assert reconcile(fresh(Response(200, [])), EFFECT, 4, attempted=False) == "inspect"
     assert reconcile(fresh(Response(429, None)), EFFECT, 4, attempted=True) == "unknown"
     assert reconcile(fresh(), EFFECT, 4, pending=100, attempted=False) == "unknown"
+
+
+def test_discussion_freshness() -> None:
+    item = {
+        "databaseId": 5,
+        "id": "D",
+        "body": "text",
+        "updatedAt": OBJ["updated_at"],
+        "category": {"name": "Q&A"},
+        "number": 9,
+        "answer": None,
+    }
+    repo = {
+        "nameWithOwner": REPO,
+        "databaseId": REPO_ID,
+        "discussions": {"nodes": [item], "pageInfo": {"hasNextPage": False}},
+    }
+    response = Response(200, {"data": {"repository": repo}})
+    event = replace(
+        EVENT,
+        kind="discussion",
+        revision=fingerprint(
+            {**OBJ, "body": "text", "category": {"name": "Q&A"}}, "discussion"
+        ),
+    )
+    assert refresh(fresh(response), event, {}) == "current"
+    item["category"] = {"name": "General"}
+    assert refresh(fresh(response), event, {}) == "invalidate"

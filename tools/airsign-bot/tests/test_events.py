@@ -82,3 +82,21 @@ def test_run() -> None:
     for action in ("opened", "synchronize", "reopened"):
         assert token_trigger("pull_request", action) == "approval_required"
     assert token_trigger("issue_comment", "created") == "suppressed"
+
+
+def test_issue_and_review_context() -> None:
+    issue = {**PAYLOAD["discussion"], "pull_request": {}}
+    data = {**PAYLOAD, "issue": issue}
+    event = normalize(
+        replace(CTX, scopes=frozenset({"contents", "issues"})), "issue_comment", data
+    )
+    assert event.kind == "pr_issue_comment"
+    pr_ctx = replace(CTX, scopes=frozenset({"contents", "pull-requests"}))
+    review = {**PAYLOAD, "pull_request": issue, "review": PAYLOAD["comment"]}
+    assert normalize(pr_ctx, "pull_request_review", review).object_id == 8
+    with pytest.raises(ValueError):
+        normalize(
+            pr_ctx,
+            "pull_request",
+            {**review, "pull_request": {**issue, "updated_at": "yesterday"}},
+        )

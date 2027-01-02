@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from .domain import REPO, REPO_ID
@@ -141,7 +142,10 @@ def normalize(ctx: Context, kind: str, data: dict[str, Any]) -> Event:
         revision = (
             obj.get("updated_at") or obj.get("submitted_at") or obj.get("created_at")
         )
-        if not isinstance(revision, str) or not revision:
+        if (
+            not isinstance(revision, str)
+            or datetime.fromisoformat(revision).tzinfo is None
+        ):
             raise ValueError
         if kind == "issue_comment" and "pull_request" in parent:
             kind = "pr_issue_comment"

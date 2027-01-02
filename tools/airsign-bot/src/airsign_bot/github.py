@@ -71,6 +71,15 @@ class GitHub:
             headers["Authorization"] = "Bearer " + self._token
         try:
             if query is None:
+                if path and (
+                    not path.startswith("/")
+                    or "//" in path
+                    or any(
+                        part in {".", ".."} for part in path.split("?")[0].split("/")
+                    )
+                    or "%" in path.split("?")[0]
+                ):
+                    raise ReadFailure("invalid")
                 conn.request("GET", "/repos/" + REPO + path, headers=headers)
             else:
                 if query.get("query") not in QUERIES.values():
@@ -229,6 +238,13 @@ class Reader:
             if not isinstance(data, list) or not all(isinstance(x, dict) for x in data):
                 raise ReadFailure("invalid")
             rows.extend(data)
+            if (
+                kind in WRAPPER
+                and "total_count" in response.data
+                and 'rel="next"' not in response.headers.get("link", "")
+                and len(rows) < response.data["total_count"]
+            ):
+                return Page(tuple(rows), False)
             if kind == "content":
                 return Page(tuple(rows), len(rows) < 1000)
             if 'rel="next"' not in response.headers.get("link", ""):

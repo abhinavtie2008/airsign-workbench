@@ -102,6 +102,7 @@ class Index:
             raise ReadFailure("access")
         branch, sha = head(client)
         tree = client.one("tree", ref=sha)["tree"]
+        before = self.status()
         old = dict(self.db.execute("SELECT path,blob FROM indexed_files"))
         files: dict[str, str] = {}
         changes: dict[str, list[str]] = {}
@@ -137,11 +138,16 @@ class Index:
             changes[path] = raw.decode().splitlines()
         edges = graph(client)
         edges.update(("commit:" + sha, "file:" + path, "contains") for path in files)
-        if head(client) != (branch, sha):
+        if (
+            head(client) != (branch, sha)
+            or client.one("repo").get("default_branch") != branch
+        ):
             raise ReadFailure("partial")
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            if old != dict(self.db.execute("SELECT path,blob FROM indexed_files")):
+            if before != self.status() or old != dict(
+                self.db.execute("SELECT path,blob FROM indexed_files")
+            ):
                 raise ReadFailure("partial")
             self.db.execute(
                 "INSERT INTO index_head VALUES(?,?,?,?) ON CONFLICT(repo) DO UPDATE SET branch=excluded.branch,sha=excluded.sha,indexed_at=excluded.indexed_at",

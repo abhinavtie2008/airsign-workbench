@@ -1,6 +1,6 @@
 """Read-only reconciliation. No result authorizes a submission."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from .domain import REPO, REPO_ID
@@ -79,7 +79,7 @@ class Effect:
     source: Event
     target: int
     operation: Literal["comment", "issue"]
-    payload: str
+    payload: str = field(repr=False)
     command_id: int
 
     @property
