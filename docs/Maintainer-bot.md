@@ -14,6 +14,10 @@ Setup may download dependencies. After setup, doctor runs locally without a toke
 
 Doctor cannot check live permissions, assign issues, review pull requests or change GitHub. It stores no records and exports no telemetry. Continue to [comment on an issue and wait for assignment](../CONTRIBUTING.md) before starting work.
 
+## Workbench GitHub App
+
+The [App setup guide](../tools/airsign-bot/APP.md) records the identity, scope, automation and model decisions. It includes an offline registration link generator and a configuration check. No live App or write access is activated by these commands.
+
 ## Local ledger for developers
 
 The package contains an internal record model and a disposable SQLite cache. The cache can track source revisions, task handoffs and evidence, and deduplicate a local draft across restarts. No GitHub event listener or executor is active. A recorded approval does not authorize a GitHub change.
