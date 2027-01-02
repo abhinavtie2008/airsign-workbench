@@ -37,3 +37,7 @@ For an authenticated seven-day Discussion summary, run `gh auth login` and then 
 ## Inspect the action policy
 
 Run `airsign-bot policy explain` locally. The command reports what the bot may read, analyze or draft and which actions require review. The executor is disabled by default and has only a test host. No GitHub publisher or environment is configured by this change. See the [policy table and recovery procedure](../tools/airsign-bot/POLICY.md).
+
+## Local task coordination
+
+The [local agent connector](../tools/airsign-bot/CONNECTOR.md) shares an assigned issue with a trusted MCP client and records unverified handoffs. Human review remains required.

@@ -111,3 +111,7 @@ Schema 4 stores inbox fingerprints and previously reviewed commit IDs. No report
 ## Maintainer policy
 
 Run `airsign-bot policy explain` offline to see operation levels and the default denial rule. Live writes are disabled. See the [policy and recovery contract](POLICY.md) for the two synthetic execution cases, review requirements and limits.
+
+## Local MCP client
+
+See [Local agent connector](CONNECTOR.md) for registration, assignment, credential handling, review and rollback.
