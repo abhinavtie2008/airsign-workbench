@@ -58,10 +58,31 @@ class Evidence(Strict):
     pip_audit: dict[Lock, Audit]
 
 
+def unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    data: dict[str, object] = {}
+    for key, value in pairs:
+        if key in data:
+            raise ValueError("duplicate field")
+        data[key] = value
+    return data
+
+
+def reject_constant(value: str) -> None:
+    raise ValueError("invalid JSON constant")
+
+
 def summarize(raw: bytes) -> dict[str, object]:
     if len(raw) > LIMIT:
         raise ValueError
-    bundle = Evidence.model_validate_json(raw)
+    try:
+        parsed = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=unique_keys,
+            parse_constant=reject_constant,
+        )
+    except RecursionError as exc:
+        raise ValueError("excessive nesting") from exc
+    bundle = Evidence.model_validate(parsed)
     rows: list[Row] = []
     partial = False
     expected = {
@@ -89,6 +110,8 @@ def summarize(raw: bytes) -> dict[str, object]:
         )
 
     for report in bundle.osv:
+        if ("OSV", report.path) not in expected:
+            raise ValueError("duplicate inventory")
         expected.remove(("OSV", report.path))
         if report.count < len(report.findings):
             raise ValueError
@@ -101,6 +124,8 @@ def summarize(raw: bytes) -> dict[str, object]:
         expected.remove(("pip-audit", path))
         partial |= not audit.dependencies
         for pkg in audit.dependencies:
+            if pkg.vulns and (pkg.skip_reason is not None or pkg.version is None):
+                raise ValueError("inconsistent package findings")
             if pkg.skip_reason is not None or pkg.version is None or pkg.vulns is None:
                 partial = True
                 continue

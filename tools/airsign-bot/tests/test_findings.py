@@ -72,3 +72,16 @@ def test_bad_input(capsys: pytest.CaptureFixture[str]) -> None:
         assert "private marker" not in str(capsys.readouterr())
         stdin.buffer.read.return_value = json.dumps(DATA).encode()
         assert run({}) == 0
+
+
+def test_ambiguous_evidence_cannot_hide_findings() -> None:
+    text = json.dumps(DATA)
+    for raw in (
+        text.replace('"pip_audit":', '"pip_audit": {}, "pip_audit":'),
+        text.replace('"vulns":', '"vulns": [], "vulns":'),
+        text.replace('"vulns":', '"skip_reason": "skip", "vulns":'),
+        text.replace('"description":', '"ignored": NaN, "description":'),
+        "[" * 3000 + "]" * 3000,
+    ):
+        with pytest.raises(ValueError):
+            summarize(raw.encode())
