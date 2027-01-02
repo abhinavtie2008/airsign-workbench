@@ -11,12 +11,19 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from .github import GitHub, Reader, ReadFailure
 from .index import Index, head
+from .maintainer import Desk, validate
 from .storage import open_cache
 
 USAGE = """Usage: airsign-bot doctor [--json]
        airsign-bot repo (sync|status) [--gh]
        airsign-bot repo search PHRASE [PATH_PREFIX]
-       airsign-bot repo links NODE"""
+       airsign-bot repo links NODE
+       airsign-bot inbox [--changes] [--gh]
+       airsign-bot issue (triage|similar) --number N [--gh]
+       airsign-bot issue starter INTEREST [--gh]
+       airsign-bot pr review --number N [--gh]
+       airsign-bot discussion community-report
+       airsign-bot discussion (inspect|summarize|explain|similar|draft-answer|draft-issue|help) --number N"""
 TARGET = "AIRSIGN_BOT_REPOSITORY"
 IDENTITY = "AIRSIGN_BOT_REPOSITORY_ID"
 LOG = "AIRSIGN_BOT_LOG"
@@ -41,7 +48,12 @@ def run(args: Sequence[str], env: Mapping[str, str]) -> int:
         print(USAGE)
         return 0
     repo_command = tuple(args[:1]) == ("repo",)
-    if not repo_command and list(args) not in (["doctor"], ["doctor", "--json"]):
+    management = bool(args and args[0] in {"inbox", "issue", "pr", "discussion"})
+    if (
+        not management
+        and not repo_command
+        and list(args) not in (["doctor"], ["doctor", "--json"])
+    ):
         print(USAGE, file=sys.stderr)
         return 2
 
@@ -52,6 +64,11 @@ def run(args: Sequence[str], env: Mapping[str, str]) -> int:
         print("Invalid configuration. Check the target and log mode.", file=sys.stderr)
         return 1
 
+    if management:
+        if env.get("GITHUB_ACTIONS") or env.get("CI"):
+            print("Local use only.", file=sys.stderr)
+            return 2
+        return local_report(list(args))
     if repo_command:
         return repository(list(args[1:]))
 
@@ -104,4 +121,27 @@ def repository(args: list[str]) -> int:
         print(json.dumps({"status": exc.status, "reset": exc.reset}), file=sys.stderr)
     except (ValueError, KeyError, TypeError, AttributeError, OSError, sqlite3.Error):
         print("Repository data or local cache unavailable.", file=sys.stderr)
+    return 1
+
+
+def local_report(args: list[str]) -> int:
+    opt_in = args[-1] == "--gh"
+    if opt_in:
+        args = args[:-1]
+    try:
+        validate(args)
+    except ValueError:
+        print(USAGE, file=sys.stderr)
+        return 2
+    authenticated = opt_in or args[0] == "discussion"
+    try:
+        client = Reader(GitHub.local() if authenticated else GitHub())
+        with open_cache() as cache:
+            report = Desk(client, cache._db, authenticated).execute(args)
+        print(json.dumps(report, sort_keys=True))
+        return 0
+    except ReadFailure as exc:
+        print(json.dumps({"status": exc.status, "reset": exc.reset}), file=sys.stderr)
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, sqlite3.Error):
+        print("Incomplete repository evidence or unavailable cache.", file=sys.stderr)
     return 1

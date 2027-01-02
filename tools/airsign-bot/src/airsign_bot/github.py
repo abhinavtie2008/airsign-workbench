@@ -115,6 +115,8 @@ SINGLE = {
     "review_comment": "/pulls/comments/{n}",
 }
 MANY = {
+    "releases": "/releases",
+    "annotations": "/check-runs/{n}/annotations",
     "events": "/issues/{n}/events",
     "issues": "/issues",
     "pulls": "/pulls",
