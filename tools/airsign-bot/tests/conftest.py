@@ -38,6 +38,7 @@ def reviewed(request: pytest.FixtureRequest) -> tuple[Dispatch, Snapshot, dateti
         body="Synthetic body",
     )
     dispatch = Dispatch(
+        expected_reviewer=2,
         proposal=p,
         requester=1,
         run=12,

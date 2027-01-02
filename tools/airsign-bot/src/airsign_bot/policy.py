@@ -142,6 +142,7 @@ class Proposal(Strict):
 
 class Dispatch(Strict):
     proposal: Proposal
+    expected_reviewer: PositiveInt
     requester: PositiveInt
     run: PositiveInt
     attempt: PositiveInt
@@ -269,6 +270,7 @@ def evaluate(request: Dispatch, current: Snapshot, at: datetime) -> Decision:
             review.environment != ENVIRONMENT
             or review.bypassed
             or review.state != "approved"
+            or review.reviewer != req.expected_reviewer
             or review.reviewer != state.owner
             or review.reviewer not in state.reviewers
             or review.reviewer in {req.requester, state.bot_id}
