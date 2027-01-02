@@ -61,18 +61,23 @@ Nothing reaches `main` without a pull request that the maintainer has approved. 
 
 ### Independent review
 
--Every pull request must receive a formal approving review
+Every pull request must receive a formal approving review
 from an eligible code owner who is different from the
 pull request author.
--This requirement applies to all contributors, including
+
+This requirement applies to all contributors, including
 repository maintainers and repository owners.
--Authors must not approve their own pull requests.
--The approval must apply to the latest reviewable changes.
+
+Authors must not approve their own pull requests.
+
+The approval must apply to the latest reviewable changes.
 A new push invalidates earlier approval, so a fresh
 approval from another eligible reviewer is required.
--Maintainer-authored pull requests follow exactly the same
+
+Maintainer-authored pull requests follow exactly the same
 independent review requirements.
--No routine review bypasses are permitted.
+
+No routine review bypasses are permitted.
 
 - The `ci-ok` check must pass, and CodeQL must report no new errors or high severity alerts.
 - A new push dismisses earlier approval.
