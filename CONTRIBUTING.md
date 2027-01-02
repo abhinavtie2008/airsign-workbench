@@ -73,7 +73,7 @@ The rules live in [main.json](.github/rulesets/main.json). Editing that file doe
 
 | Job | What it checks |
 | --- | --- |
-| Test (Python 3.12 and 3.13) | `scripts/check.py` and the wheel build |
+| Test (Python 3.12 and 3.13) | `scripts/check.py` and the wheel build, plus [isolated maintainer tests and coverage](tools/airsign-bot/README.md) |
 | Coverage | Branch coverage of `runtime/airsign/`, with the minimum in `pyproject.toml` |
 | Secrets and dependencies | gitleaks over the history and pip-audit over `uv.lock` |
 | Workflow and shell lint | actionlint, zizmor and ShellCheck |

@@ -26,12 +26,29 @@ uv run --locked --offline python -m pytest -q
 uv build --offline --wheel
 ```
 
-For an optional coverage check, use an environment with coverage.py and the test dependencies. Run `python -m coverage run -m pytest` followed by `python -m coverage report`. The configured branch coverage gate is 85%. Coverage.py is outside this lock.
+CI runs the following coverage and wheel checks on Python 3.12 and 3.13. For the wheel comparison, first run `uv sync --locked` at the repository root as well. Coverage.py is a separate pinned CI tool. Its first use can download packages.
 
-## CI proposal for separate review
+```sh
+uv run --locked --with coverage==7.18.1 coverage run -m pytest -q
+uv run --locked --offline --with coverage==7.18.1 coverage report
+bash check-wheel.sh
+```
 
-The root lint, type and test commands target product paths. Add a separate job in the existing CI matrix for the checks above on both Python versions. Use the reviewed uv bootstrap from #99. Install from the nested lock, test the installed wheel outside the checkout and verify that the product wheel excludes this package. Require explicit success in ci-ok. Keep the job read-only, without credentials or uploaded diagnostics.
+The branch-aware coverage gate is 85%. The existing test matrix must succeed for ci-ok. The security job audits the nested lock separately. Dependabot monitors the tooling directory. The product lock and installation remain independent.
 
-Dependabot currently targets the root uv project. Add a separate directory entry with the same uv_build exception. Verify nested lock discovery in OSV and the dependency audit using file lists before adding scans. Review Python analysis coverage for this path. Keep workflow changes under independent review per #97. This bootstrap adds no workflows.
+## Local ledger
 
-Follow the root [contribution guide](../../CONTRIBUTING.md) and [security policy](../../SECURITY.md). The repository ownership rules apply here. To uninstall, remove only the nested virtual environment and its build output. Reverting the bootstrap also removes the guide, navigation entry and changelog line. No stored data or service needs migration.
+The Python modules are for internal use. Doctor stays stateless. No background process opens the cache. All examples in tests use synthetic records. GitHub is authoritative for shared state.
+
+- Domain records use schema version 1, UUIDs and UTC times. GitHub object IDs and URL numbers are separate. A source revision must increase for each object. Adapters must provide a consistent revision sequence and stable event UUID across retries.
+- Records are immutable snapshots. Save referenced records first. The cache accepts one Workbench repository ID. It records references, typed statuses and digests. Adapter state is excluded. Never supply credentials, free text or session transcripts.
+- A draft stores a digest of the proposed body. Its approval hash also covers the operation, repository, target identity, state and revision. An approval record represents a claim. Identity verification, authority, actual submission and single-use execution are outside this module.
+- One local event can create one draft. A matching replay returns the original draft, which may now be stale. A conflicting replay fails. Never infer permission to act from a receipt. No receipt is shared between runners.
+
+## Storage and rollback
+
+Opening the cache creates `$XDG_STATE_HOME/airsign-bot/workbench.sqlite3`, defaulting to `~/.local/state/airsign-bot/workbench.sqlite3`. Use a private local directory outside the checkout. SQLite uses WAL and foreign keys. The first migration creates the record and snapshot tables. The second adds local receipts. Newer schemas are refused.
+
+Close all connections before removing the database and its matching `-wal` and `-shm` files. This discards local-only drafts, evidence and duplicate protection. Reopening creates an empty cache. Reapplication of trusted snapshots can rebuild the projection. Automatic GitHub synchronization is unavailable. Deletion has no effect on GitHub. Revert the ledger change to return to the standalone diagnostic.
+
+Follow the root [contribution guide](../../CONTRIBUTING.md) and [security policy](../../SECURITY.md). The repository ownership rules apply here. To uninstall, remove only the nested virtual environment and its build output. Reverting the bootstrap also removes the guide, navigation entry and changelog line. Remove local cache files separately as described above.
