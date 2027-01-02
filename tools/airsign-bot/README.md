@@ -13,6 +13,10 @@ Initial setup may download packages. The installed command reads three optional 
 
 Logging defaults to off. Set `AIRSIGN_BOT_LOG=json` to emit one local success event to stderr. Only the event name and status are allowed. No credentials are needed. Invalid settings return 1, usage errors return 2 and success returns 0. Errors use fixed messages on stderr, even in JSON mode.
 
+## Local dependency findings
+
+See [compare scanner results](FINDINGS.md) to group structured OSV and pip-audit output from the same Workbench revision.
+
 ## Verification
 
 From this directory after sync, run the following checks.

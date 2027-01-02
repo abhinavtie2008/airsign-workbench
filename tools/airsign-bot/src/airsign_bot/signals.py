@@ -156,7 +156,16 @@ def findings(rows: list[Row]) -> list[Row]:
     groups: dict[str, Row] = {}
     for r in rows:
         key = digest(r["advisory"], r["package"], r["version"], r["path"])
-        item = groups.setdefault(key, {"key": key, "sources": []})
+        item = groups.setdefault(
+            key,
+            {
+                "key": key,
+                "identity": {
+                    name: r[name] for name in ("path", "package", "version", "advisory")
+                },
+                "sources": [],
+            },
+        )
         ref = (r["provider"], r["source"])
         if ref not in item["sources"]:
             item["sources"].append(ref)
