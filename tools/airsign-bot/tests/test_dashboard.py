@@ -114,6 +114,20 @@ def test_public(output: Path) -> None:
         assert "GitHub data unavailable" in output.read_text()
 
 
+def test_local_watch(output: Path) -> None:
+    def stop(seconds: int) -> None:
+        assert seconds == 60 and 'http-equiv="refresh"' in output.read_text()
+        raise KeyboardInterrupt
+
+    with (
+        patch("airsign_bot.dashboard.time.sleep", side_effect=stop),
+        patch("socket.socket", side_effect=AssertionError),
+    ):
+        assert run(["dashboard", "--watch"], {}) == 0
+        assert 'http-equiv="refresh"' not in output.read_text()
+        assert run(["dashboard", "--watch", "--github"], {}) == 2
+
+
 def test_snapshot_rejects_unrecognized_schema(output: Path) -> None:
     with open_cache() as cache:
         cache._db.execute("PRAGMA user_version=999")

@@ -61,7 +61,7 @@ def snapshot(source: Path, target: Path) -> None:
         with clean:
             clean.execute("UPDATE agents SET consent='disabled' WHERE consent='active'")
             clean.execute("""UPDATE assignments SET ticket=NULL,deadline=NULL,session=NULL,
-                status=CASE WHEN status IN ('completed','cancelled','timed_out')
+                status=CASE WHEN status IN ('validation_failed','evidence_unverified','completed','cancelled','timed_out')
                 THEN status ELSE 'cancelled' END""")
             clean.execute("DELETE FROM reservations")
         clean.execute("VACUUM")
@@ -81,7 +81,7 @@ def snapshot(source: Path, target: Path) -> None:
                 ).fetchone()
                 or result.execute("""SELECT 1 FROM assignments WHERE ticket IS NOT NULL
                     OR deadline IS NOT NULL OR session IS NOT NULL
-                    OR status NOT IN ('completed','cancelled','timed_out')""").fetchone()
+                    OR status NOT IN ('validation_failed','evidence_unverified','completed','cancelled','timed_out')""").fetchone()
                 or result.execute("SELECT 1 FROM reservations").fetchone()
             ):
                 raise ValueError("incomplete recovery")

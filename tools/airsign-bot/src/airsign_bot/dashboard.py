@@ -3,6 +3,7 @@
 import os
 import sqlite3
 import sys
+import time
 from collections.abc import Mapping
 from contextlib import closing
 from html import escape
@@ -65,16 +66,26 @@ def local_panels(path: Path) -> Panels:
             panels["Agent consent"].append(
                 f"{profile.provider} {profile.version} · {consent} · {', '.join(profile.capabilities)}"
             )
-        for data, state, expiry in db.execute(
-            """SELECT brief,status,expires FROM assignments JOIN agents USING(agent)
+        for data, state, expiry, deadline in db.execute(
+            """SELECT brief,status,expires,deadline FROM assignments JOIN agents USING(agent)
             WHERE repo=? ORDER BY assignments.rowid DESC LIMIT 50""",
             (REPO_ID,),
         ):
             b = Brief.model_validate_json(data)
-            if state not in (*ACTIVE, "completed", "cancelled", "timed_out"):
+            if state == "completed":
+                state = "evidence_unverified"
+            if state not in (
+                *ACTIVE,
+                "validation_failed",
+                "evidence_unverified",
+                "cancelled",
+                "timed_out",
+            ):
                 raise ValueError
             if state in ACTIVE and expiry <= now().timestamp():
                 state = "timed_out"
+            elif state == "running" and (not deadline or deadline <= now().timestamp()):
+                state = "awaiting_input"
             panels["Tasks and runs"].append(
                 f"{reference('issues', b.issue)} · {b.role} · {state.replace('_', ' ')}"
             )
@@ -211,7 +222,7 @@ def dashboard(args: list[str], env: Mapping[str, str]) -> int:
     if (
         env.get("CI")
         or env.get("GITHUB_ACTIONS")
-        or args not in ([], ["--github"], ["delete", "--confirm"])
+        or args not in ([], ["--github"], ["--watch"], ["delete", "--confirm"])
     ):
         return 2
     try:
@@ -220,13 +231,22 @@ def dashboard(args: list[str], env: Mapping[str, str]) -> int:
         if args == ["delete", "--confirm"]:
             target.unlink(missing_ok=True)
             return 0
-        html = render(directory, bool(args))
-        with NamedTemporaryFile(
-            dir=directory, mode="w", encoding="utf-8", delete_on_close=False
-        ) as tmp:
-            tmp.write(html)
-            tmp.close()
-            os.replace(tmp.name, target)
+        if args == ["--watch"]:
+            try:
+                while True:
+                    save(
+                        target,
+                        render(directory, False).replace(
+                            "<head>",
+                            '<head><meta http-equiv="refresh" content="60">',
+                            1,
+                        ),
+                    )
+                    time.sleep(60)
+            except KeyboardInterrupt:
+                save(target, render(directory, False))
+                return 0
+        save(target, render(directory, bool(args)))
         print("Snapshot saved in the bot state directory as dashboard.html.")
         return 0
     except (OSError, ValueError, TypeError, sqlite3.Error):
@@ -235,3 +255,12 @@ def dashboard(args: list[str], env: Mapping[str, str]) -> int:
             file=sys.stderr,
         )
         return 1
+
+
+def save(target: Path, html: str) -> None:
+    with NamedTemporaryFile(
+        dir=target.parent, mode="w", encoding="utf-8", delete_on_close=False
+    ) as tmp:
+        tmp.write(html)
+        tmp.close()
+        os.replace(tmp.name, target)

@@ -160,6 +160,7 @@ QUERIES = {k: _query(k, v) for k, v in PARTS.items()}
 class Page:
     rows: tuple[Row, ...] = field(repr=False)
     complete: bool = True
+    windowed: bool = False
 
 
 def safe_path(value: str) -> str:
@@ -201,7 +202,15 @@ class Reader:
             raise ReadFailure("unavailable")
         return response
 
-    def rest(self, kind: str, *, n: int = 0, ref: str = "", path: str = "") -> Page:
+    def rest(
+        self,
+        kind: str,
+        *,
+        n: int = 0,
+        ref: str = "",
+        path: str = "",
+        until: int | None = None,
+    ) -> Page:
         template = (SINGLE | MANY).get(kind)
         if (
             template is None
@@ -242,6 +251,13 @@ class Reader:
                 raise ReadFailure("invalid")
             rows.extend(data)
             if (
+                kind == "runs"
+                and until
+                and any(r.get("id") == until for r in data)
+                and 'rel="next"' in response.headers.get("link", "")
+            ):
+                return Page(tuple(rows), False, True)
+            if (
                 kind in WRAPPER
                 and "total_count" in response.data
                 and 'rel="next"' not in response.headers.get("link", "")
@@ -255,7 +271,9 @@ class Reader:
                     kind == "files" and len(rows) >= 3000
                 )
                 return Page(tuple(rows), not capped)
-        return Page(tuple(rows), False)
+        return Page(
+            tuple(rows), False, kind == "runs" and len(rows) == self.limit * 100
+        )
 
     def one(self, kind: str, **kwargs: Any) -> Row:
         result = self.rest(kind, **kwargs)

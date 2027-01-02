@@ -163,7 +163,7 @@ def review(
         issue = next((i for i in issues if i["number"] == n), None)
         if issue:
             for item in criteria(issue.get("body") or ""):
-                note("correctness", "question", item, link("issues", n))
+                note("correctness", "question", item[:200], link("issues", n))
     if not result["correctness"]:
         note("correctness", "question", "Confirm expected behaviour against the issue.")
     verdicts = [

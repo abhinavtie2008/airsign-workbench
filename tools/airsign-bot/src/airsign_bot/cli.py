@@ -19,11 +19,12 @@ from .storage import open_cache
 from .telemetry import Outcome
 
 USAGE = """Usage: airsign-bot doctor [--json]
-       airsign-bot dashboard [--github | delete --confirm]
+       airsign-bot dashboard [--github | --watch | delete --confirm]
        airsign-bot traces (export|delete --confirm)
        airsign-bot policy explain
+       airsign-bot agent emergency-stop --confirm
        airsign-bot agent (doctor|register|assign)
-       airsign-bot agent (status|connect|disconnect|cancel) RUN_ID
+       airsign-bot agent (status|conflicts|verify|connect|disconnect|cancel) RUN_ID
        airsign-bot agent (export|delete|disable|revoke) AGENT_ID
        airsign-bot mcp serve --transport stdio
        airsign-bot repo (sync|status) [--gh]
@@ -177,7 +178,7 @@ def repository(args: list[str], outcome: Outcome) -> int:
             if args in (["sync"], ["status"], ["sync", "--gh"], ["status", "--gh"]):
                 reader = Reader(GitHub.local() if "--gh" in args else GitHub())
                 result = (
-                    index.sync(reader)
+                    index.sync(reader, include_bot="--gh" in args)
                     if args[0] == "sync"
                     else index.status(head(reader))
                 )

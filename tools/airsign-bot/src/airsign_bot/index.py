@@ -14,13 +14,39 @@ ROOT_FILES = {"README.md", "SECURITY.md", "CONTRIBUTING.md"}
 DENY = ("*secret*", "*credential*", "*private*", "*token*", "*.pem", "*.key", "*.env*")
 
 
-def allowed(path: str, exclusions: tuple[str, ...]) -> bool:
+def allowed(path: str, exclusions: tuple[str, ...], include_bot: bool = False) -> bool:
     if any(fnmatchcase(path.lower(), p.lower()) for p in DENY + exclusions):
         return False
     if any(part.startswith(".") for part in path.split("/")):
         return False
     return (
         path in ROOT_FILES
+        or (
+            include_bot
+            and (
+                (
+                    path.startswith(
+                        (
+                            "tools/airsign-bot/src/airsign_bot/",
+                            "tools/airsign-bot/tests/",
+                        )
+                    )
+                    and path.endswith(".py")
+                )
+                or path
+                in {
+                    "tools/airsign-bot/" + name + ".md"
+                    for name in (
+                        "README",
+                        "POLICY",
+                        "CONNECTOR",
+                        "EVENTS",
+                        "READINESS",
+                        "OPERATIONS",
+                    )
+                }
+            )
+        )
         or (path.startswith("docs/") and path.endswith(".md"))
         or (path.startswith(("runtime/", "tests/")) and path.endswith(".py"))
     )
@@ -34,46 +60,53 @@ def head(client: Reader) -> tuple[str, str]:
     return branch, sha
 
 
-def graph(client: Reader) -> set[Edge]:
+def graph(client: Reader, previous: dict[int, str]) -> tuple[set[Edge], bool]:
     edges: set[Edge] = set()
-    for kind in ("issues", "pulls", "runs"):
+    for kind in ("issues", "pulls"):
         page = client.rest(kind)
         if not page.complete:
             raise ReadFailure("partial")
         for row in page.rows:
             if kind == "issues" and "pull_request" in row:
                 continue
-            if kind == "runs":
-                origin = f"workflow:{positive(row['id'])}"
-                sha = row["head_sha"]
-            else:
-                origin = ("issue:" if kind == "issues" else "pr:") + str(
-                    positive(row["number"])
+            origin = ("issue:" if kind == "issues" else "pr:") + str(
+                positive(row["number"])
+            )
+            if row.get("user"):
+                edges.add(
+                    (
+                        origin,
+                        "contributor:" + str(positive(row["user"]["id"])),
+                        "author",
+                    )
                 )
-                if row.get("user"):
-                    edges.add(
-                        (
-                            origin,
-                            "contributor:" + str(positive(row["user"]["id"])),
-                            "author",
-                        )
-                    )
-                for user in row["assignees"]:
-                    edges.add(
-                        (origin, "contributor:" + str(positive(user["id"])), "assigned")
-                    )
-                if kind == "issues":
-                    continue
-                sha = row["head"]["sha"]
-                if row.get("merge_commit_sha") and row.get("merged_at"):
-                    merged = row["merge_commit_sha"]
-                    if not SHA.fullmatch(merged):
-                        raise ReadFailure("invalid")
-                    edges.add((origin, "commit:" + merged, "merged"))
+            for user in row["assignees"]:
+                edges.add(
+                    (origin, "contributor:" + str(positive(user["id"])), "assigned")
+                )
+            if kind == "issues":
+                continue
+            sha = row["head"]["sha"]
+            if row.get("merge_commit_sha") and row.get("merged_at"):
+                merged = row["merge_commit_sha"]
+                if not SHA.fullmatch(merged):
+                    raise ReadFailure("invalid")
+                edges.add((origin, "commit:" + merged, "merged"))
             if not SHA.fullmatch(sha):
                 raise ReadFailure("invalid")
             edges.add((origin, "commit:" + sha, "head"))
-    return edges
+    page = client.rest("runs", until=max(previous, default=None))
+    if not page.complete and not page.windowed:
+        raise ReadFailure("partial")
+    history = previous.copy() if page.windowed else {}
+    for run in page.rows:
+        number = positive(run["id"])
+        if not SHA.fullmatch(run["head_sha"]):
+            raise ReadFailure("invalid")
+        history[number] = run["head_sha"]
+    for number in sorted(history, reverse=True)[:500]:
+        edges.add((f"workflow:{number}", "commit:" + history[number], "head"))
+    return edges, page.windowed or len(history) > 500
 
 
 class Index:
@@ -97,7 +130,13 @@ class Index:
             "indexed_at": row[2],
         }
 
-    def sync(self, client: Reader, exclusions: tuple[str, ...] = ()) -> Row:
+    def sync(
+        self,
+        client: Reader,
+        exclusions: tuple[str, ...] = (),
+        *,
+        include_bot: bool = False,
+    ) -> Row:
         if client.repo.get("private") is not False:
             raise ReadFailure("access")
         branch, sha = head(client)
@@ -109,7 +148,7 @@ class Index:
         for item in tree:
             path = item["path"]
             if item["mode"] not in {"100644", "100755"} or not allowed(
-                path, exclusions
+                path, exclusions, include_bot
             ):
                 continue
             safe_path(path)
@@ -136,7 +175,14 @@ class Index:
             if len(raw) != item["size"] or b"\x00" in raw:
                 raise ReadFailure("invalid")
             changes[path] = raw.decode().splitlines()
-        edges = graph(client)
+        previous = {
+            int(source.split(":")[1]): target.split(":")[1]
+            for source, target in self.db.execute(
+                "SELECT origin,target FROM edges WHERE repo=? AND origin LIKE 'workflow:%' AND relation='head'",
+                (REPO_ID,),
+            )
+        }
+        edges, limited = graph(client, previous)
         edges.update(("commit:" + sha, "file:" + path, "contains") for path in files)
         if (
             head(client) != (branch, sha)
@@ -179,6 +225,7 @@ class Index:
             "files": len(files),
             "updated": len(changes),
             "edges": len(edges),
+            "workflow_history": "recent_window" if limited else "complete",
         }
 
     def neighbors(self, node: str) -> list[Edge]:

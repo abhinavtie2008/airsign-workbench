@@ -24,6 +24,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Harden code-owner reminders, claims, agent evidence, sync and emergency revocation (#122).
 - Verify isolated bot installs and recover a private cache with active agent access disabled (#120).
 - Add a private maintainer dashboard and opt-in local CLI traces (#118).
 - Coordinate scoped local MCP agents and compare their task handoffs (#116).

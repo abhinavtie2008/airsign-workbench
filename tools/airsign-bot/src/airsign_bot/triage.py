@@ -73,11 +73,68 @@ def linked(body: str) -> list[int]:
 
 
 def criteria(body: str) -> list[str]:
-    return [
-        t.strip()[:200]
-        for t in re.findall(r"(?m)^\s*[-*] \[[ xX]\]\s+(.+)$", body)
-        if len(t.strip()) > 8
-    ]
+    """Prefer task-template sections, retaining checkbox fallback for older issues."""
+    chosen: list[str] = []
+    fallback: list[str] = []
+    found = False
+    depth = 0
+    fence = ""
+    for line in body.splitlines():
+        line = line.strip()
+        if fence:
+            if line.startswith(fence):
+                fence = ""
+            continue
+        if line.startswith(("```", "~~~")):
+            fence = line[:3]
+            continue
+        if line.startswith(">"):
+            continue
+        heading = re.match(r"^(#{1,6})\s+", line)
+        if heading:
+            level = len(heading[1])
+            if depth and level > depth:
+                continue
+            inside = line.lstrip("# ").rstrip(":").casefold() in {
+                "acceptance",
+                "acceptance criteria",
+                "done when",
+                "definition of done",
+            }
+            depth = level if inside else 0
+            found |= inside
+            continue
+        check = re.match(r"^[-*+]\s+\[[ xX]\]\s+(.+)", line)
+        if check:
+            fallback.append(check[1])
+        if depth:
+            item = check or re.match(r"^(?:[-*+]|\d+[.)])\s+(.+)", line)
+            if item:
+                chosen.append(item[1])
+    return chosen if found else fallback
+
+
+def claim_intent(body: str) -> str:
+    text = body.strip().casefold().replace("\u2019", "'")
+    if re.match(
+        r"^(?:/airsign\s+)?(?:unclaim|(?:i'm |i am )?stepping down|releasing my claim|handing off)\b",
+        text,
+    ):
+        return "release"
+    if re.match(
+        r"^(?:/airsign\s+claim|claiming|i claim|i(?:'d like to| would like to|'ll| will| want to| can) (?:work on|take|claim)|can i work on this|(?:please )?assign me)\b",
+        text,
+    ):
+        return "claim"
+    if re.search(
+        r"\b(?:do not|don't|never|cannot|can't|not)\s+(?:please\s+)?assign\b", text
+    ):
+        return ""
+    if text.startswith(("i ", "i'm ", "i'd ", "hello", "hi ")) and re.search(
+        r"\bassign (?:this (?:issue )?to )?me\b", text
+    ):
+        return "claim"
+    return ""
 
 
 def claims(issue: Row, comments: Page, events: Page, pr: Row | None = None) -> Row:
@@ -92,11 +149,10 @@ def claims(issue: Row, comments: Page, events: Page, pr: Row | None = None) -> R
             continue
         who = c["user"]["login"]
         body = c.get("body") or ""
-        if re.search(
-            r"(?i)\b(?:unclaim|stepping down|releasing my claim|handing off)\b", body
-        ):
+        intent = claim_intent(body)
+        if intent == "release":
             active.pop(who, None)
-        elif re.search(r"(?i)\b(?:claim(?:ing)?|assign me|work on|take this)\b", body):
+        elif intent == "claim":
             active.setdefault(who, c)
     if len(owners) > 1 or len(active.keys() | owners) > 1:
         flags.add("coordinate overlapping claims")
@@ -161,7 +217,7 @@ def triage(
         r"(?i)(?:expected behaviour|done when|acceptance criteria)\s+\S.{12}", body
     ):
         missing.append("testable acceptance")
-    related = similar(issue["title"], all_issues, "issues", number)
+    related = similar(issue["title"], all_issues, "issues", number, body=body)
     claimed = {
         link("issues", i["number"])
         for i in all_issues

@@ -145,7 +145,7 @@ class Coordinator:
             (state, run, self.owner),
         )
         self.db.execute(
-            "DELETE FROM reservations WHERE run IN (SELECT run FROM assignments WHERE status IN ('cancelled','completed','timed_out'))"
+            "DELETE FROM reservations WHERE run IN (SELECT run FROM assignments WHERE status IN ('cancelled','completed','timed_out','validation_failed','evidence_unverified'))"
         )
 
     def manage(self, agent: str, op: str) -> Row:
@@ -164,7 +164,7 @@ class Coordinator:
                         "run": r,
                         "brief": json.loads(b),
                         "context": json.loads(c),
-                        "status": s,
+                        "status": "evidence_unverified" if s == "completed" else s,
                         "reports": [
                             [k, json.loads(v)]
                             for k, v in self.db.execute(
@@ -204,6 +204,10 @@ class Coordinator:
             return {"result": op}
 
     def expire(self) -> None:
+        self.db.execute(
+            "UPDATE assignments SET status='awaiting_input',session=NULL WHERE status='running' AND deadline<=?",
+            (int(now().timestamp()),),
+        )
         self.db.execute(
             "UPDATE assignments SET status='timed_out',session=NULL,ticket=NULL WHERE expires<=? AND status IN ('running','awaiting_input','invited')",
             (int(now().timestamp()),),
@@ -288,7 +292,7 @@ class Coordinator:
                 task: Row = {
                     "run": key,
                     "role": b.role,
-                    "status": state,
+                    "status": "evidence_unverified" if state == "completed" else state,
                     "dependencies": b.dependencies,
                     "observed": json.loads(context).get("observed"),
                 }
@@ -336,6 +340,25 @@ class Coordinator:
             return {"result": op}
 
 
+def emergency_stop(db: sqlite3.Connection) -> None:
+    """OS-account emergency brake. No registration, readout or resume authority."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(
+            "UPDATE agents SET consent='revoked' WHERE repo=? AND consent='active'",
+            (REPO_ID,),
+        )
+        db.execute(
+            """UPDATE assignments SET ticket=NULL,deadline=NULL,session=NULL,
+                   status=CASE WHEN status IN ('invited','running','awaiting_input') THEN 'cancelled' ELSE status END
+                   WHERE agent IN (SELECT agent FROM agents WHERE repo=?)""",
+            (REPO_ID,),
+        )
+        db.execute(
+            "DELETE FROM reservations WHERE run IN (SELECT run FROM assignments WHERE status='cancelled')"
+        )
+
+
 def accept(db: sqlite3.Connection, ticket: str) -> Connection:
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -348,7 +371,7 @@ def accept(db: sqlite3.Connection, ticket: str) -> Connection:
             raise ValueError("invalid ticket")
         session = secrets.token_hex(32)
         db.execute(
-            "UPDATE assignments SET session=?,ticket=NULL,status='running' WHERE run=?",
-            (session, row[0]),
+            "UPDATE assignments SET session=?,ticket=NULL,status='running',deadline=min(expires,?) WHERE run=?",
+            (session, stamp + 900, row[0]),
         )
         return Connection(row[0], session)

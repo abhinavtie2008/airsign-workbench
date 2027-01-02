@@ -63,20 +63,28 @@ def link(kind: str, number: int) -> str:
     return f"{ROOT}/{kind}/{positive(number)}"
 
 
-def similar(title: str, items: list[Row], kind: str, exclude: int = 0) -> list[Row]:
+def similar(
+    title: str, items: list[Row], kind: str, exclude: int = 0, *, body: str = ""
+) -> list[Row]:
     terms = words(title)
+    details = words(body) - terms
     matches = []
     for item in items:
         if item["number"] == exclude or "pull_request" in item:
             continue
         other = words(item["title"])
         common = terms & other
-        if len(common) >= 2:
+        context = details & words(item.get("body") or "")
+        if len(common) >= 2 or (common and len(context) >= 3):
             matches.append(
                 {
                     "source": link(kind, item["number"]),
                     "shared": sorted(common),
-                    "score": round(len(common) / len(terms | other), 2),
+                    "score": round(
+                        (len(common) + min(3, len(context)))
+                        / (len(terms | other) + min(3, len(details))),
+                        2,
+                    ),
                     "state": item.get("state", "unknown"),
                 }
             )

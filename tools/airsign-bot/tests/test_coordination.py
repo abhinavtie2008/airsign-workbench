@@ -184,7 +184,7 @@ def test_sdk_stdio(tmp_path: Path) -> None:
     asyncio.run(exercise())
     with open_cache() as cache:
         exported = Coordinator(cache._db, 1).manage(a, "export")
-        assert exported["runs"][0]["status"] == "completed"
+        assert exported["runs"][0]["status"] == "evidence_unverified"
         assert len(exported["runs"][0]["reports"]) == 6
 
 
@@ -307,6 +307,7 @@ def test_cli(capsys: pytest.CaptureFixture[str]) -> None:
                 },
             )
         ),
+        "issues": Page(()),
         "pulls": Page(()),
         "files": Page(({"filename": "other.py", "previous_filename": "tests/a.py"},)),
     }
@@ -395,6 +396,7 @@ def open_issue(body: str, pr_file: str = "other.py") -> object:
         "assignee": {"login": "alice"},
     }
     pages = {
+        "issues": Page(()),
         "comments": Page((comment,)),
         "events": Page((assigned,)),
         "pulls": Page(({"number": 9, "state": "open", "body": ""},)),
@@ -494,7 +496,7 @@ def test_unavailable_check_with_its_limitation() -> None:
             "limitations": ["incomplete_checks"],
         }
         result = invoke(cache._db, conn, "airsign_submit_handoff", handoff)
-        assert result["status"] == "reported"
+        assert result["status"] == "evidence_unverified"
 
 
 def test_dashboard_omits_tickets(tmp_path: Path) -> None:
@@ -534,3 +536,162 @@ def test_dashboard_counts_real_requests_without_payloads(tmp_path: Path) -> None
         assert "review 1" in html and "action drafts 1" in html
         assert "0 local records awaiting review" in html
         assert "create_issue" not in html and run not in html
+
+
+def test_failed_handoff_on_new_commit() -> None:
+    from airsign_bot.agent_tools import invoke
+
+    with open_cache() as cache:
+        c = Coordinator(cache._db, 1)
+        a = agent(c)
+        run = c.assign(brief(a, pull=12), {"pull": {"head": "b" * 40}})["run"]
+        conn = accept(cache._db, c.control(run, "connect")["ticket"])
+        name = "airsign_submit_handoff"
+        data = payloads()[name]
+        data.update(
+            assessment="concern",
+            tests=[{"check": "pytest", "result": "failed"}],
+        )
+        assert invoke(cache._db, conn, name, data)["status"] == "validation_failed"
+        assert c.status(run)["tasks"][0]["status"] == "validation_failed"
+        c.assign(brief(a), {})
+
+
+def test_remote_evidence() -> None:
+    from unittest.mock import MagicMock, patch
+
+    from airsign_bot.agent_tools import Handoff
+    from airsign_bot.connector import verify_handoff
+    from airsign_bot.domain import REPO_ID
+    from airsign_bot.github import Page
+
+    sha = "a" * 40
+    with open_cache() as cache:
+        b = brief(agent(Coordinator(cache._db, 1)), pull=12)
+    api = MagicMock()
+    h = Handoff.model_validate_json(json.dumps(payloads()["airsign_submit_handoff"]))
+    run = {
+        "head_sha": sha,
+        "id": 1,
+        "status": "completed",
+        "conclusion": "success",
+        "path": ".github/workflows/ci.yml",
+        "event": "pull_request",
+        "repository": {"id": REPO_ID},
+    }
+    pr = {"state": "open", "head": {"sha": sha}, "changed_files": 1, "draft": False}
+    api.one.side_effect = lambda kind, **kw: run if kind == "run" else pr
+    pages = {
+        "files": Page(({"filename": "tests/a.py"},)),
+        "checks": Page(({**run, "name": "ci-ok", "app": {"slug": "github-actions"}},)),
+    }
+    api.rest.side_effect = lambda kind, **kw: pages[kind]
+    with patch("airsign_bot.connector.snapshot", return_value={"pull": {"head": sha}}):
+        assert verify_handoff(api, 1, b, h)["status"] == "ready_for_review"
+        run["path"] = ".github/workflows/docs.yml"
+        assert verify_handoff(api, 1, b, h)["status"] == "evidence_unverified"
+        run["path"] = ".github/workflows/ci.yml"
+        run["conclusion"] = "failure"
+        assert verify_handoff(api, 1, b, h)["status"] == "validation_failed"
+        run["conclusion"] = "success"
+        pages["checks"] = Page(())
+        assert verify_handoff(api, 1, b, h)["status"] == "evidence_unverified"
+        pages["files"] = Page(({"filename": "other"},))
+        assert verify_handoff(api, 1, b, h)["status"] == "validation_failed"
+
+
+def test_local_emergency_and_revalidation() -> None:
+    from unittest.mock import patch
+
+    from airsign_bot.agent_tools import invoke
+    from airsign_bot.connector import local
+
+    with open_cache() as cache:
+        c = Coordinator(cache._db, 1)
+        a = agent(c)
+        run = c.assign(brief(a), {})["run"]
+        other = c.assign(brief(agent(c), issue=8, paths=["tests/b.py"]), {})["run"]
+        pending = c.control(other, "connect")["ticket"]
+        conn = accept(cache._db, c.control(run, "connect")["ticket"])
+        with cache._db:
+            cache._db.execute("UPDATE assignments SET deadline=1 WHERE run=?", (run,))
+        with pytest.raises(ValueError):
+            invoke(cache._db, conn, "airsign_get_task_brief", {})
+        assert c.status(run)["tasks"][0]["status"] == "awaiting_input"
+        conn = accept(cache._db, c.control(run, "connect")["ticket"])
+        with (
+            patch("airsign_bot.connector.identity", side_effect=AssertionError),
+            patch("socket.socket", side_effect=AssertionError),
+        ):
+            assert local(["agent", "emergency-stop"], {}) != 0
+            assert local(["agent", "emergency-stop", "--confirm"], {}) == 0
+        with pytest.raises(ValueError):
+            invoke(cache._db, conn, "airsign_get_task_brief", {})
+        with pytest.raises(ValueError):
+            accept(cache._db, pending)
+        assert not cache._db.execute("SELECT 1 FROM reservations").fetchall()
+        assert c.manage(a, "export")["consent"] == "revoked"
+
+
+def test_shared_claims() -> None:
+    from unittest.mock import MagicMock
+
+    from airsign_bot.connector import shared_claims
+    from airsign_bot.github import Page
+
+    with open_cache() as cache:
+        b = brief(agent(Coordinator(cache._db, 1)))
+    reader = MagicMock()
+    issue = {
+        "number": 13,
+        "state": "open",
+        "assignees": [{"id": 2}],
+        "body": "AirSign paths: docs/a.md, tests/A.py",
+    }
+    reader.rest.return_value = Page(
+        (
+            issue,
+            {**issue, "number": 14, "state": "closed"},
+            {**issue, "number": 15, "assignees": []},
+        )
+    )
+    assert shared_claims(reader, b) == [13]
+
+
+def test_shared_directory_and_active_claims() -> None:
+    from unittest.mock import MagicMock
+
+    from airsign_bot.connector import shared_claims
+    from airsign_bot.github import Page
+
+    with open_cache() as cache:
+        b = brief(agent(Coordinator(cache._db, 1)))
+    api = MagicMock()
+    issue = {"number": 9, "state": "open", "assignees": [{"id": 2}], "comments": 0}
+    for path in ["tests", "`tests/a.py`", "`Tests/`"]:
+        api.rest.return_value = Page(({**issue, "body": "AirSign paths: " + path},))
+        assert shared_claims(api, b) == [9]
+    comment = {
+        "id": 1,
+        "created_at": "2026-01-01",
+        "user": {"type": "User", "id": 2},
+        "body": "Claiming this\nAirSign paths: tests",
+    }
+    for comments, expected in [
+        ((comment,), [9]),
+        ((comment, {**comment, "id": 2, "body": "I'm stepping down"}), []),
+        (({**comment, "user": {"type": "User", "id": 3}},), []),
+    ]:
+        api.rest.side_effect = [
+            Page(
+                (
+                    {
+                        **issue,
+                        "comments": len(comments),
+                        "body": "AirSign paths: tests-other",
+                    },
+                )
+            ),
+            Page(comments),
+        ]
+        assert shared_claims(api, b) == expected

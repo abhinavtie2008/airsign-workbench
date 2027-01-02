@@ -11,14 +11,23 @@ from collections.abc import Mapping
 from typing import NoReturn
 from uuid import UUID
 
-from .coordination import Brief, Coordinator, Profile, overlaps, path_key
-from .domain import now
-from .events import positive
+from .agent_tools import Handoff
+from .coordination import (
+    Brief,
+    Coordinator,
+    Profile,
+    emergency_stop,
+    overlaps,
+    path_key,
+)
+from .domain import REPO_ID, now
+from .events import digest, positive
 from .github import GitHub, Reader, ReadFailure, Row
 from .maintainer import rows
+from .signals import checks
 from .storage import open_cache
 from .telemetry import Outcome
-from .triage import claims, criteria, labels, linked
+from .triage import claim_intent, claims, criteria, labels, linked
 
 
 def identity() -> int:
@@ -32,6 +41,58 @@ def identity() -> int:
         check=True,
     )
     return positive(int(response.stdout))
+
+
+def declarations(body: str) -> set[str]:
+    paths = set()
+    for line in body.splitlines():
+        if line.startswith("AirSign paths: "):
+            for part in line.removeprefix("AirSign paths: ").split(","):
+                value = part.strip()
+                if value.startswith("`") and value.endswith("`"):
+                    value = value[1:-1]
+                if value:
+                    paths.add(path_key(value.removesuffix("/")))
+    return paths
+
+
+def shared_claims(api: Reader, b: Brief) -> list[int]:
+    """Only assigned open issues and their assignees' explicit active claims."""
+    paths = {path_key(p) for p in b.paths}
+    conflicts = []
+    for issue in rows(api.rest("issues")):
+        if (
+            issue["state"] != "open"
+            or "pull_request" in issue
+            or issue["number"] == b.issue
+            or not issue["assignees"]
+        ):
+            continue
+        declared = declarations(issue.get("body") or "")
+        if issue.get("comments", 0):
+            owners = {user["id"] for user in issue["assignees"]}
+            active: dict[int, set[str]] = {}
+            comments = rows(api.rest("comments", n=positive(issue["number"])))
+            for comment in sorted(comments, key=lambda c: (c["created_at"], c["id"])):
+                author = comment.get("user") or {}
+                who = author.get("id")
+                if (
+                    type(who) is not int
+                    or author.get("type") != "User"
+                    or who not in owners
+                ):
+                    continue
+                body = comment.get("body") or ""
+                intent = claim_intent(body)
+                if intent == "release":
+                    active.pop(who, None)
+                elif intent == "claim":
+                    active[who] = declarations(body)
+            for claimed in active.values():
+                declared.update(claimed)
+        if any(overlaps(path, other) for path in paths for other in declared):
+            conflicts.append(positive(issue["number"]))
+    return sorted(conflicts)
 
 
 def snapshot(api: Reader, owner: int, b: Brief) -> Row:
@@ -74,9 +135,15 @@ def snapshot(api: Reader, owner: int, b: Brief) -> Row:
     shared: Row = {
         "state": issue["state"],
         "observed": now().isoformat(),
-        "criteria": [checks[i - 1] for i in b.acceptance],
+        "criteria": [checks[i - 1][:200] for i in b.acceptance],
+        "criterion_ids": [digest(n, checks[i - 1]) for i in b.acceptance],
         "claim": result["claims"][0],
     }
+    if b.role == "implementer":
+        conflicts = shared_claims(api, b)
+        if conflicts:
+            print(json.dumps({"overlapping_issues": conflicts}), file=sys.stderr)
+            raise ValueError("shared file conflict")
     if b.discussion:
         topics = rows(api.discussions("discussions"))
         source = next((d for d in topics if d["number"] == b.discussion), None)
@@ -115,6 +182,69 @@ def snapshot(api: Reader, owner: int, b: Brief) -> Row:
     return shared
 
 
+def verify_handoff(api: Reader, owner: int, b: Brief, h: Handoff) -> Row:
+    """Transient read-only corroboration. A report never grants approval."""
+    unknown = {"status": "evidence_unverified", "requires_human_review": True}
+    failed = {**unknown, "status": "validation_failed"}
+    if any(t.result == "failed" for t in h.tests):
+        return failed
+    if (
+        not b.pull
+        or any(t.result != "passed" for t in h.tests)
+        or h.assessment != "ready"
+        or set(h.limitations) - {"none_reported", "needs_review"}
+    ):
+        return unknown
+    if {t.check for t in h.tests} != set(b.checks) or any(
+        e.commit != h.commit for e in h.evidence
+    ):
+        return failed
+    current = snapshot(api, owner, b)
+    if current["pull"]["head"] != h.commit:
+        return failed
+    files = rows(api.rest("files", n=b.pull))
+    paths = {f["filename"] for f in files}
+    old = {f["previous_filename"] for f in files if "previous_filename" in f}
+    if b.role == "implementer" and (
+        paths != set(h.files) or not (paths | old) <= set(b.paths)
+    ):
+        return failed
+    for ref in h.evidence:
+        run = api.one("run", n=ref.run_id)
+        if (
+            run["repository"]["id"] != REPO_ID
+            or run["head_sha"] != h.commit
+            or run["id"] != ref.run_id
+        ):
+            return failed
+        if (
+            run.get("path") != ".github/workflows/ci.yml"
+            or run.get("event") != "pull_request"
+        ):
+            return unknown
+        if run["status"] != "completed":
+            return unknown
+        if run["conclusion"] != "success":
+            return failed
+    gate = checks(api.rest("checks", ref=h.commit), h.commit)["ci-ok"]
+    if gate != "success":
+        return failed if gate in {"failure", "timed_out", "cancelled"} else unknown
+    latest = api.one("pull", n=b.pull)
+    if (
+        latest["state"] != "open"
+        or latest["head"]["sha"] != h.commit
+        or latest["changed_files"] != len(files)
+        or latest["draft"]
+    ):
+        return unknown
+    return {
+        **unknown,
+        "status": "ready_for_review",
+        "head": h.commit,
+        "individual_checks": "self_reported",
+    }
+
+
 def launch(env: Mapping[str, str]) -> NoReturn:
     ticket = env.get("AIRSIGN_BOT_TICKET", "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}", ticket):
@@ -142,6 +272,13 @@ def local(
     try:
         if args == ["mcp", "serve", "--transport", "stdio"]:
             launch(env)
+        if args == ["agent", "emergency-stop", "--confirm"]:
+            with open_cache() as cache:
+                emergency_stop(cache._db)
+            print(
+                "All active local agent registrations revoked. Stop external processes separately."
+            )
+            return 0
         if args == ["agent", "doctor"]:
             print(
                 json.dumps(
@@ -160,6 +297,8 @@ def local(
             len(args) == 3
             and op
             not in {
+                "conflicts",
+                "verify",
                 "status",
                 "connect",
                 "disconnect",
@@ -191,7 +330,33 @@ def local(
                     )
             else:
                 key = str(UUID(args[2]))
-                if op == "status":
+                if op == "conflicts":
+                    record = cache._db.execute(
+                        "SELECT brief FROM assignments JOIN agents USING(agent) WHERE run=? AND owner=? AND repo=?",
+                        (key, owner, REPO_ID),
+                    ).fetchone()
+                    if not record:
+                        raise ValueError
+                    result = {
+                        "overlapping_issues": shared_claims(
+                            Reader(GitHub.local()), Brief.model_validate_json(record[0])
+                        )
+                    }
+                elif op == "verify":
+                    record = cache._db.execute(
+                        """SELECT brief,payload FROM assignments JOIN agents USING(agent) JOIN reports USING(run)
+                        WHERE run=? AND owner=? AND repo=? AND kind='submit_handoff'""",
+                        (key, owner, REPO_ID),
+                    ).fetchone()
+                    if not record:
+                        raise ValueError
+                    result = verify_handoff(
+                        Reader(GitHub.local()),
+                        owner,
+                        Brief.model_validate_json(record[0]),
+                        Handoff.model_validate_json(record[1]),
+                    )
+                elif op == "status":
                     result = c.status(key)
                 elif op in {"connect", "disconnect", "cancel"}:
                     if op == "connect":
