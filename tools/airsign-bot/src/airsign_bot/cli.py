@@ -21,6 +21,7 @@ USAGE = """Usage: airsign-bot doctor [--json]
        airsign-bot agent (status|connect|disconnect|cancel) RUN_ID
        airsign-bot agent (export|delete|disable|revoke) AGENT_ID
        airsign-bot mcp serve --transport stdio
+       airsign-bot findings < bundle.json
        airsign-bot repo (sync|status) [--gh]
        airsign-bot repo search PHRASE [PATH_PREFIX]
        airsign-bot repo links NODE
@@ -53,6 +54,15 @@ def run(args: Sequence[str], env: Mapping[str, str]) -> int:
     if list(args) in (["-h"], ["--help"], ["doctor", "--help"]):
         print(USAGE)
         return 0
+    if args and args[0] == "findings":
+        from .findings import run as run_findings
+
+        try:
+            Settings.load(env)
+        except ValidationError:
+            print("Invalid configuration.", file=sys.stderr)
+            return 1
+        return run_findings(env, list(args[1:]))
     if list(args) == ["policy", "explain"]:
         print(
             json.dumps(
