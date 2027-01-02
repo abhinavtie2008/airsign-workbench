@@ -24,6 +24,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Explain maintainer action policy and test single-use approvals with an offline simulator (#114).
 - Prepare local inbox reports, issue and PR checks, and Discussion drafts (#109).
 - Add read-only Workbench sync, local source search and relationship lookup (#107).
 - Validate the maintainer tool in CI and add an internal local event ledger (#105).
