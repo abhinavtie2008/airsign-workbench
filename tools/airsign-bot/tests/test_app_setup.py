@@ -120,3 +120,18 @@ def test_cli(capsys: pytest.CaptureFixture[str]) -> None:
             stdin.buffer.read.return_value = bad
             assert main() == 1
             assert "fixture-marker" not in str(capsys.readouterr())
+
+
+@pytest.mark.parametrize(
+    "identifier", ["1_1", "+11", "011", "chr(0xff11)*2", "0", " 11", "9" * 21]
+)
+def test_require_canonical_ids(
+    identifier: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with (
+        patch("sys.argv", ["setup", "check", identifier, "22"]),
+        patch("sys.stdin") as stdin,
+    ):
+        assert main() == 2
+        stdin.buffer.read.assert_not_called()
+        assert identifier not in capsys.readouterr().err

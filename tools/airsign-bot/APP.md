@@ -21,7 +21,7 @@ Run from `tools/airsign-bot` after [installation](README.md).
 
 1. Check that GitHub is signed in as the intended personal owner, abhinavtie2008 (ID 245568536). Review the generated [registration form](https://github.com/settings/apps/new?name=airsign-bot&url=https%3A%2F%2Fgithub.com%2Fabhinavtie2008%2Fairsign-workbench&public=false&webhook_active=false&request_oauth_on_install=false&issues=read). It is editable. If the name is taken, pause and update the expected identity through review before installation.
 2. Confirm owner-only installation, Issues read-only and automatic Metadata read-only. Leave all other permissions unset. Disable webhooks, event subscriptions, device flow and user authorization. No callback, external host or private key is needed for this check.
-3. Register once. Under Install App, choose the owner's account and select only airsign-workbench. If GitHub requires broader access, stop. Record the numeric App ID from settings and installation ID from the installation page separately.
+3. Register once. Generate a private key before installing and keep the downloaded PEM outside every checkout and synced folder, readable only by the owner. Under Install App, choose the owner's account and select only airsign-workbench. If GitHub requires broader access, stop. Record the numeric App ID from settings and installation ID from the installation page separately.
 4. Check the installation scope and settings against the evidence format below. Suspend or uninstall if scope drifts. Never paste a PEM, secret, token or full API response into a repository, command argument or chat.
 
 ## Offline evidence check
