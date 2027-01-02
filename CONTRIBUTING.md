@@ -58,6 +58,22 @@ Use Linux with Git, OpenSSH (including ssh-keygen), OpenSSL, Python 3.12 and uv 
 
 Nothing reaches `main` without a pull request that the maintainer has approved. See [CODEOWNERS](.github/CODEOWNERS).
 
+
+### Independent review
+
+-Every pull request must receive a formal approving review
+from an eligible code owner who is different from the
+pull request author.
+-This requirement applies to all contributors, including
+repository maintainers and repository owners.
+-Authors must not approve their own pull requests.
+-The approval must apply to the latest reviewable changes.
+A new push invalidates earlier approval, so a fresh
+approval from another eligible reviewer is required.
+-Maintainer-authored pull requests follow exactly the same
+independent review requirements.
+-No routine review bypasses are permitted.
+
 - The `ci-ok` check must pass, and CodeQL must report no new errors or high severity alerts.
 - A new push dismisses earlier approval.
 - Resolve every review thread before merging.
