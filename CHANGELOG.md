@@ -6,8 +6,8 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
-- Compare local OSV and pip-audit evidence by revision and lockfile (#126).
 - Report each `airsign test-fixture` sandbox prerequisite as present or missing in `airsign doctor` text and JSON output (#68).
+- Compare local OSV and pip-audit evidence by revision and lockfile (#126).
 
 ### Changed
 
