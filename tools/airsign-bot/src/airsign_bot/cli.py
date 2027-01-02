@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from .github import GitHub, Reader, ReadFailure
 from .index import Index, head
 from .maintainer import Desk, validate
-from .policy import LEVELS, VERSION
+from .policy import LEVELS, VERSION, action_verdicts
 from .storage import open_cache
 
 USAGE = """Usage: airsign-bot doctor [--json]
@@ -55,6 +55,8 @@ def run(args: Sequence[str], env: Mapping[str, str]) -> int:
                 {
                     "policy": VERSION,
                     "levels": LEVELS,
+                    "verdicts": action_verdicts(),
+                    "assumptions": "maintainer with read access and complete Workbench evidence",
                     "default": "deny",
                     "live_writes": False,
                 },

@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta
 
 import pytest
@@ -159,5 +160,70 @@ def test_public_cli(capsys: pytest.CaptureFixture[str]) -> None:
     from airsign_bot.cli import run
 
     assert run(["policy", "explain"], {}) == 0
-    assert '"live_writes": false' in capsys.readouterr().out
+    report = json.loads(capsys.readouterr().out)
+    assert report["live_writes"] is False
+    assert report["levels"].keys() == report["verdicts"].keys()
+    assert report["verdicts"]["read"] == "local_only"
+    assert report["verdicts"]["discussion_reply"] == "review_required"
+    assert report["verdicts"]["commit"] == "deny"
     assert run(["policy", "approve"], {}) == 2
+
+
+def test_maximum_approval_lifetime(reviewed: Fixture) -> None:
+    req, state, at = reviewed
+    approval = state.reviews[0]
+    for duration, expected in (
+        (timedelta(minutes=15), "simulation_only"),
+        (timedelta(minutes=15, microseconds=1), "deny"),
+        (timedelta(days=3652), "deny"),
+    ):
+        other = req.model_copy(update={"expires_at": approval.approved_at + duration})
+        review = approval.model_copy(update={"binding": other.binding})
+        current = state.model_copy(update={"reviews": (review,)})
+        assert evaluate(other, current, at).verdict == expected
+
+
+@pytest.mark.parametrize(
+    "reviewed", ["discussion_reply", "create_issue"], indirect=True
+)
+def test_independent_comment_evidence(reviewed: Fixture) -> None:
+    req, state, at = reviewed
+    p = req.proposal
+    prefix = "Title: Synthetic title\n\n" if p.title else ""
+    assert state.observed_comment == prefix + p.wire_body
+    assert (
+        evaluate(
+            req,
+            state.model_copy(update={"observed_comment": state.observed_comment + " "}),
+            at,
+        ).verdict
+        == "deny"
+    )
+    for change in (
+        {"comment_digest": "a" * 64},
+        {"body": "Replacement"},
+        {"title": "Replacement"},
+    ):
+        if "title" in change and not p.title:
+            continue
+        other = p.model_copy(update=change)
+        request = req.model_copy(update={"proposal": other})
+        review = state.reviews[0].model_copy(update={"binding": request.binding})
+        current = state.model_copy(update={"proposal": other, "reviews": (review,)})
+        assert evaluate(request, current, at).reason == "revision_changed"
+
+
+@pytest.mark.parametrize("reviewed", ["create_issue"], indirect=True)
+def test_directional_controls(reviewed: Fixture) -> None:
+    data = reviewed[0].proposal.model_dump()
+    for key in ("title", "body"):
+        for code in (
+            0x61C,
+            0x200E,
+            0x200F,
+            *range(0x202A, 0x202F),
+            *range(0x2066, 0x206A),
+        ):
+            with pytest.raises(ValueError, match="directional control"):
+                Proposal.model_validate({**data, key: "Text" + chr(code)})
+        Proposal.model_validate({**data, key: "नमस्ते مرحبا שלום"})
