@@ -42,11 +42,11 @@ def test_migration(path: Path) -> None:
             assert cache._db.execute("PRAGMA foreign_keys").fetchone() == (1,)
             assert cache._db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
             assert cache._db.execute("SELECT count(*) FROM receipts").fetchone() == (0,)
-        assert db.execute("PRAGMA user_version").fetchone() == (4,)
-        db.execute("PRAGMA user_version=5")
+        assert db.execute("PRAGMA user_version").fetchone() == (5,)
+        db.execute("PRAGMA user_version=6")
         with pytest.raises(ValueError):
             migrate(db)
-        assert db.execute("PRAGMA user_version").fetchone() == (5,)
+        assert db.execute("PRAGMA user_version").fetchone() == (6,)
     finally:
         db.close()
 

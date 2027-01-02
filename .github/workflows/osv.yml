@@ -36,13 +36,21 @@ jobs:
           curl -fsSL -o scanner https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
           echo "$OSV_SHA  scanner" | sha256sum -c -
           chmod +x scanner
+          diagnostics() {
+            local stop
+            stop=$(cat /proc/sys/kernel/random/uuid)
+            printf 'Scanner exit %s for %s (first 8192 bytes of stderr)\n' "$status" "$path"
+            printf '::stop-commands::%s\n' "$stop"
+            LC_ALL=C head -c 8192 scanner.log | LC_ALL=C tr -cd '\11\12\40-\176'
+            printf '\n::%s::\n' "$stop"
+          }
           result=0
           for path in uv.lock tools/airsign-bot/uv.lock; do
             status=0
             ./scanner scan source --lockfile "$path" --format json > report.json 2> scanner.log || status=$?
             case "$status" in
               0|1) ;;
-              *) echo "Incomplete scan for $path" >> "$GITHUB_STEP_SUMMARY"; result=2; continue ;;
+              *) diagnostics; echo "Incomplete scan for $path (exit $status)" >> "$GITHUB_STEP_SUMMARY"; result=2; continue ;;
             esac
             if ! jq -ce --arg path "$path" '
               def field: if type=="string" and test("^[A-Za-z0-9_.+:-]{1,128}$") then . else "redacted" end;
@@ -52,10 +60,12 @@ jobs:
                   {provider:"OSV",path:$path,advisory:(.id|field),package:($pkg.package.name|field),version:($pkg.package.version|field)}]
                 | unique | {path:$path,count:length,findings:.[0:50]} end
             ' report.json > findings.json 2>/dev/null; then
+              diagnostics
               echo "Invalid report for $path" >> "$GITHUB_STEP_SUMMARY"; result=2; continue
             fi
             count=$(jq .count findings.json)
             if [[ "$status" == 1 && "$count" == 0 ]]; then
+              diagnostics
               echo "Unclassified results for $path" >> "$GITHUB_STEP_SUMMARY"; result=2; continue
             fi
             echo "OSV $path — $count findings (up to 50 in job log)" >> "$GITHUB_STEP_SUMMARY"

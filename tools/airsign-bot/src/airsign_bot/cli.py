@@ -12,9 +12,15 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from .github import GitHub, Reader, ReadFailure
 from .index import Index, head
 from .maintainer import Desk, validate
+from .policy import LEVELS, VERSION, action_verdicts
 from .storage import open_cache
 
 USAGE = """Usage: airsign-bot doctor [--json]
+       airsign-bot policy explain
+       airsign-bot agent (doctor|register|assign)
+       airsign-bot agent (status|connect|disconnect|cancel) RUN_ID
+       airsign-bot agent (export|delete|disable|revoke) AGENT_ID
+       airsign-bot mcp serve --transport stdio
        airsign-bot repo (sync|status) [--gh]
        airsign-bot repo search PHRASE [PATH_PREFIX]
        airsign-bot repo links NODE
@@ -47,10 +53,27 @@ def run(args: Sequence[str], env: Mapping[str, str]) -> int:
     if list(args) in (["-h"], ["--help"], ["doctor", "--help"]):
         print(USAGE)
         return 0
+    if list(args) == ["policy", "explain"]:
+        print(
+            json.dumps(
+                {
+                    "policy": VERSION,
+                    "levels": LEVELS,
+                    "verdicts": action_verdicts(),
+                    "assumptions": "maintainer with read access and complete Workbench evidence",
+                    "default": "deny",
+                    "live_writes": False,
+                },
+                sort_keys=True,
+            )
+        )
+        return 0
     repo_command = tuple(args[:1]) == ("repo",)
+    connector = bool(args and args[0] in {"agent", "mcp"})
     management = bool(args and args[0] in {"inbox", "issue", "pr", "discussion"})
     if (
-        not management
+        not connector
+        and not management
         and not repo_command
         and list(args) not in (["doctor"], ["doctor", "--json"])
     ):
@@ -64,6 +87,10 @@ def run(args: Sequence[str], env: Mapping[str, str]) -> int:
         print("Invalid configuration. Check the target and log mode.", file=sys.stderr)
         return 1
 
+    if connector:
+        from .connector import local
+
+        return local(list(args), env)
     if management:
         if env.get("GITHUB_ACTIONS") or env.get("CI"):
             print("Local use only.", file=sys.stderr)
