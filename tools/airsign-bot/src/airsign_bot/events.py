@@ -151,7 +151,7 @@ def normalize(ctx: Context, kind: str, data: dict[str, Any]) -> Event:
             number,
             parent_id,
             positive(obj["id"]),
-            fingerprint(obj),
+            fingerprint(obj, kind),
             positive(ctx.run_id),
             positive(ctx.attempt),
         )
@@ -182,8 +182,15 @@ def token_trigger(event: str, action: str) -> str:
     return "suppressed"
 
 
-def fingerprint(obj: dict[str, Any]) -> str:
+def fingerprint(obj: dict[str, Any], kind: str = "") -> str:
     """Compare fields common to webhook and refreshed API representations."""
+    if kind.startswith("discussion"):
+        return digest(
+            obj.get("updated_at"),
+            obj.get("body"),
+            obj.get("category", {}).get("name"),
+            obj.get("answer_html_url"),
+        )
     return digest(
         obj.get("updated_at") or obj.get("submitted_at") or obj.get("created_at"),
         obj.get("body"),
