@@ -1,0 +1,89 @@
+// Run locally from a trusted checkout with node --test scripts/test-maintainer-workflows.mjs.
+// Evaluate the actual fixed workflow bodies with fixture services and no GitHub client.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { test } from "node:test";
+import vm from "node:vm";
+
+const source = name => readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8");
+const watcher = source("failure-watcher").split("          script: |\n")[1];
+const bot = { login: "github-actions[bot]", type: "Bot" };
+const red = {
+  head_branch: "main", head_repository: { id: 1518064886 }, workflow_id: 7,
+  event: "push", name: "CI", id: 10, run_number: 3, run_attempt: 1,
+  status: "completed", conclusion: "failure", head_sha: "a".repeat(40)
+};
+
+function fixture() {
+  const open = [], comments = [], errors = [];
+  const issues = {
+    listForRepo: () => open,
+    listComments: () => comments,
+    getLabel: () => ({}),
+    create: item => open.push({ ...item, user: bot, number: 1 }),
+    createComment: item => comments.push({ ...item, user: bot }),
+    update: () => open.pop(),
+  };
+  async function send(run, latest = run) {
+    const actions = {
+      listWorkflowRuns: () => ({ data: { workflow_runs: [latest] } }),
+      listJobsForWorkflowRun: () => [],
+    };
+    const context = { repo: { owner: "owner", repo: "repo" }, payload: { workflow_run: run } };
+    const github = { rest: { actions, issues }, paginate: (fn, args) => fn(args) };
+    await vm.runInNewContext(`(async () => {\n${watcher}\n})()`, {
+      context, github, core: { setFailed: message => errors.push(message) },
+    });
+  }
+  return { open, comments, errors, send };
+}
+
+test("deliveries deduplicate by attempt and stale success cannot close a newer failure", async () => {
+  const {open, comments, send} = fixture();
+  await send(red);
+  await send(red);
+  assert.equal(open.length, 1);
+  assert.equal(comments.length, 0);
+  const retry = {...red, run_attempt: 2};
+  await send(retry);
+  await send(retry);
+  assert.equal(comments.length, 1);
+  const green = {...red, id: 11, run_number: 4, conclusion: "success"};
+  await send(green, {...red, id: 12, run_number: 5});
+  assert.equal(open.length, 1);
+  await send(green);
+  await send(green);
+  assert.equal(open.length, 0);
+  assert.equal(comments.length, 2);
+});
+
+test("ignore foreign runs and refuse a same-title human issue", async () => {
+  const {open, comments, errors, send} = fixture();
+  await send({...red, head_repository: { id: 2 }});
+  await send({...red, event: "pull_request"});
+  await send({...red, conclusion: "cancelled"});
+  assert.equal(open.length, 0);
+  open.push({title: "CI failed on main", user: {login: "alice", type: "User"}});
+  await send(red);
+  assert.equal(errors.length, 1);
+  assert.equal(comments.length, 0);
+});
+
+test("OSV summaries preserve the lock path, deduplicate and omit raw descriptions", () => {
+  const filter = source("osv").split('--arg path "$path" \'')[1].split("' report.json")[0];
+  const entry = {package:{name:"example", version:"1.0"}, vulnerabilities:[
+    { id:"TEST-1", details:"fixture marker" }, { id:"TEST-1" },
+  ]};
+  for (const path of ["uv.lock", "tools/airsign-bot/uv.lock"]) {
+    const scan = input => spawnSync("jq", ["-ce", "--arg", "path", path, filter],
+      {input: JSON.stringify(input), encoding:"utf8"});
+    const result = scan({results:[{packages:[entry]}]});
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), {path,count:1,findings:[
+      {provider:"OSV",path,advisory:"TEST-1",package:"example",version:"1.0"},
+    ]});
+    assert.equal(JSON.parse(scan({results:[]}).stdout).count, 0);
+    assert.notEqual(scan({}).status, 0);
+  }
+});

@@ -32,3 +32,11 @@ concurrency:
 ```
 
 Use the parent object for comment queues. At 100 pending jobs stop relying on delivery and reconcile manually. Dispatch and scheduled refreshes must read current state, never replay submission. A completion observer uses workflow_run completed, a reviewed ID and name mapping, and the upstream head SHA. Use actions read access in place of discussions. For issue and PR fixtures use issues or pull-requests read access respectively. Never run operational code from a PR ref. Keep fork tests separate. All job output is public.
+
+## Existing Workbench watcher and dependency scans
+
+The failure watcher handles Workbench default-branch CI and Linux trials. It checks repository identity, event type and the latest matching completed result among the first 100 runs. A late or superseded attempt is ignored. Only a single GitHub Actions bot issue with the matching title and label is eligible. Ambiguous ownership needs manual reconciliation. An attempt marker in the issue or a bot comment suppresses replay. Check the newest run and the existing incident before manual recovery. Concurrent API changes and removed markers can still require reconciliation.
+
+The OSV workflow independently scans the root and maintainer lockfiles. It copies only regular lockfiles into a temporary directory. Each job log summary contains the path, total unique findings and at most 50 rows with provider, advisory ID, package, version and path. A missing or unreadable report fails the scan. Review incomplete scans separately. A clean scan does not establish release readiness.
+
+From a trusted checkout with Node and jq installed, run `node --test scripts/test-maintainer-workflows.mjs` to exercise the embedded watcher with mocked GitHub data and validate both OSV summaries. This test is local and never runs inside the privileged watcher.

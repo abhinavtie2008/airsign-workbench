@@ -19,6 +19,9 @@ jobs:
   report:
     # Pull request runs are excluded, including those from a fork's own main.
     if: >-
+      github.repository == 'abhinavtie2008/airsign-workbench' &&
+      github.repository_id == '1518064886' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
       github.event.workflow_run.head_branch == github.event.repository.default_branch &&
       github.event.workflow_run.event != 'pull_request'
     runs-on: ubuntu-24.04
@@ -41,20 +44,50 @@ jobs:
             const bad = ["failure", "timed_out", "startup_failure"];
             const sha = (run.head_sha || "").slice(0, 7);
 
+            const bot = obj => obj.user?.login === "github-actions[bot]" && obj.user.type === "Bot";
+            const marker = `<!-- workbench-watcher:${run.id}:${run.run_attempt} -->`;
+            const events = ["push", "schedule", "workflow_dispatch"];
+            const trusted = item => events.includes(item.event) && item.head_branch === branch &&
+              item.head_repository?.id === 1518064886 && item.workflow_id === run.workflow_id;
+            if (!trusted(run) || run.status !== "completed") return;
+
+            // A late delivery or rerun of an older commit cannot supersede a newer result.
+            async function current() {
+              const { data } = await github.rest.actions.listWorkflowRuns({
+                owner, repo, workflow_id: run.workflow_id, branch, status: "completed", per_page: 100,
+              });
+              const latest = data.workflow_runs.filter(trusted)
+                .filter(item => item.conclusion === "success" || bad.includes(item.conclusion))
+                .sort((a,b) => b.run_number - a.run_number)[0];
+              return latest?.id === run.id && latest.run_attempt === run.run_attempt &&
+                latest.head_sha === run.head_sha && latest.conclusion === run.conclusion;
+            }
+            if (!await current()) return;
             const open = await github.paginate(github.rest.issues.listForRepo, {
               owner, repo, state: "open", labels: label, per_page: 100,
             });
-            const existing = open.find((issue) => issue.title === title);
+            const matches = open.filter(issue => !issue.pull_request && issue.title === title);
+            if (matches.length > 1 || matches.some(issue => !bot(issue))) {
+              core.setFailed("Ambiguous incident ownership. Reconcile manually.");
+              return;
+            }
+            const [existing] = matches;
+            const comments = existing ? await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: existing.number, per_page: 100,
+            }) : [];
+            const seen = existing && [existing, ...comments].some(item =>
+              bot(item) && (item.body || "").includes(marker));
 
             // Only a success closes the issue. A cancelled, skipped or
             // neutral run says nothing about whether the branch is fixed -
             // closing on it would hide a red workflow behind a green tick.
             if (run.conclusion === "success") {
-              if (existing) {
-                await github.rest.issues.createComment({
+              if (existing && await current()) {
+                if (!seen) await github.rest.issues.createComment({
                   owner, repo, issue_number: existing.number,
-                  body: `Green again: ${run.html_url} (\`${sha}\`).`,
+                  body: `${marker}\nGreen again: ${run.html_url} (\`${sha}\`).`,
                 });
+                if (!await current()) return;
                 await github.rest.issues.update({
                   owner, repo, issue_number: existing.number,
                   state: "closed", state_reason: "completed",
@@ -64,7 +97,7 @@ jobs:
             }
 
             // Not a failure either: leave the issue exactly as it is.
-            if (!bad.includes(run.conclusion)) return;
+            if (seen || !bad.includes(run.conclusion)) return;
 
             const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
               owner, repo, run_id: run.id, per_page: 100,
@@ -78,17 +111,19 @@ jobs:
               ? `Failed: ${failed.join(", ")}.`
               : "It failed before any job reported a result.";
 
+            if (!await current()) return;
             if (existing) {
               await github.rest.issues.createComment({
                 owner, repo, issue_number: existing.number,
-                body: `Failed again: ${run.html_url} (\`${sha}\`). ${where}`,
+                body: `${marker}\nFailed again: ${run.html_url} (\`${sha}\`). ${where}`,
               });
               return;
             }
 
             try {
               await github.rest.issues.getLabel({ owner, repo, name: label });
-            } catch {
+            } catch (error) {
+              if (error.status !== 404) throw error;
               await github.rest.issues.createLabel({
                 owner, repo, name: label,
                 color: "b60205",
@@ -97,6 +132,7 @@ jobs:
             }
 
             const body = [
+              marker,
               `**${run.name}** failed on the default branch.`,
               "",
               `- Run: ${run.html_url}`,
@@ -106,6 +142,7 @@ jobs:
               "Open the run for the failing step and its log. If it is a flake, re-run the job; this issue closes itself the next time the workflow succeeds on this branch, and any further failure before that adds a comment here rather than opening another issue.",
             ].join("\n");
 
+            if (!await current()) return;
             await github.rest.issues.create({
               owner, repo, title, body, labels: [label], assignees: [owner],
             });
