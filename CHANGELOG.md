@@ -24,6 +24,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Prepare local inbox reports, issue and PR checks, and Discussion drafts (#109).
 - Add read-only Workbench sync, local source search and relationship lookup (#107).
 - Validate the maintainer tool in CI and add an internal local event ledger (#105).
 - Add an optional offline maintainer diagnostic under `tools/airsign-bot` (#103).
