@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from airsign_bot.domain import REPO, REPO_ID
+from airsign_bot.events import digest
 from airsign_bot.policy import (
     ENVIRONMENT,
     JOBS,
@@ -37,6 +38,8 @@ def reviewed(request: pytest.FixtureRequest) -> tuple[Dispatch, Snapshot, dateti
         title="" if job == "reply" else "Synthetic title",
         body="Synthetic body",
     )
+    observed = p.review_text
+    p = p.model_copy(update={"comment_digest": digest(observed)})
     dispatch = Dispatch(
         expected_reviewer=2,
         proposal=p,
@@ -60,6 +63,7 @@ def reviewed(request: pytest.FixtureRequest) -> tuple[Dispatch, Snapshot, dateti
         bypassed=False,
     )
     snapshot = Snapshot(
+        observed_comment=observed,
         proposal=p,
         requester=1,
         dispatchers=frozenset({1}),

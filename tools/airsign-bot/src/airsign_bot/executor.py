@@ -32,6 +32,33 @@ class History:
 
 
 @dataclass(frozen=True)
+class ReceiptPage:
+    rows: tuple[Receipt, ...]
+    next_cursor: str | None
+
+
+def collect_history(
+    fetch: Callable[[str | None], ReceiptPage | None], attempted: bool | None
+) -> History:
+    """A missing page, cursor loop or exceeded budget cannot prove absence."""
+    cursor: str | None = None
+    seen: set[str] = set()
+    rows: list[Receipt] = []
+    for _ in range(100):
+        page = fetch(cursor)
+        if page is None:
+            break
+        rows.extend(page.rows)
+        cursor = page.next_cursor
+        if cursor is None:
+            return History(True, attempted, tuple(rows))
+        if not cursor or cursor in seen:
+            break
+        seen.add(cursor)
+    return History(False, attempted, ())
+
+
+@dataclass(frozen=True)
 class Result:
     outcome: Literal["disabled", "denied", "unknown", "verified"]
     reason: str
@@ -57,7 +84,11 @@ class Simulation(Protocol):
 def verify(history: History, p: Proposal, bot_id: int) -> Result | None:
     if history.complete is not True:
         return Result("unknown", "partial_history")
-    matches = [r for r in history.receipts if p.marker in r.body]
+    matches = [
+        r
+        for r in history.receipts
+        if type(r.author_id) is int and r.author_id == bot_id and p.marker in r.body
+    ]
     if not matches:
         return (
             None if history.attempted is False else Result("unknown", "missing_receipt")
@@ -66,8 +97,7 @@ def verify(history: History, p: Proposal, bot_id: int) -> Result | None:
         return Result("unknown", "conflicting_receipts")
     r = matches[0]
     if (
-        r.author_id != bot_id
-        or r.repository_id != REPO_ID
+        r.repository_id != REPO_ID
         or r.target_id != p.target_id
         or r.operation != p.operation
         or r.body != p.wire_body
@@ -111,13 +141,14 @@ def simulate(
         with host.serial(queue) as acquired:
             if acquired is not True:
                 return Result("unknown", "queue_unavailable")
-            state = host.refresh(p.comment_id, req.run)
-            decision = evaluate(req, state, clock())
-            if decision.verdict != "simulation_only":
-                return Result("denied", decision.reason)
+            state = Snapshot.model_validate(host.refresh(p.comment_id, req.run))
+            # A historical result can resolve a lost response, never authorize a send.
             existing = verify(host.history(p), p, state.bot_id)
             if existing:
                 return existing
+            decision = evaluate(req, state, clock())
+            if decision.verdict != "simulation_only":
+                return Result("denied", decision.reason)
             if (
                 host.reserve(queue, state.reviews[0].event_id, req.run, p.effect, state)
                 is not True

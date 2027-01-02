@@ -1,7 +1,7 @@
 """Deterministic maintainer policy. No credentials, dispatch or GitHub writes."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
@@ -9,7 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
 from .domain import REPO, REPO_ID, Digest, utc
 from .events import digest
 
-VERSION = "workbench-v1"
+VERSION = "workbench-v2"
+MAX_REVIEW = timedelta(minutes=15)
+# Unicode Bidi_Control, including the directional marks and isolates.
+BIDI_CONTROLS = frozenset(
+    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+)
 ENVIRONMENT = "airsign-bot-write"
 type Operation = Literal["discussion_reply", "create_issue"]
 type Revision = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
@@ -69,6 +74,16 @@ def classify(
     return Decision(level, "local_only", "read_only")
 
 
+def action_verdicts() -> dict[str, Verdict]:
+    """Baseline only, assuming an authorized maintainer with complete evidence."""
+    return {
+        action: classify(
+            action, actor="maintainer", target=REPO, readable=True, evidence=True
+        ).verdict
+        for action in LEVELS
+    }
+
+
 class Strict(BaseModel):
     model_config = ConfigDict(
         strict=True,
@@ -101,6 +116,8 @@ class Proposal(Strict):
     @model_validator(mode="after")
     def validate_action(self) -> Self:
         utc(self.edited_at)
+        if not BIDI_CONTROLS.isdisjoint(self.title + self.body):
+            raise ValueError("directional control in payload")
         if not self.body.strip() or any(
             s in self.body + self.title for s in ("<!-- airsign-bot:", "\x00", "\r")
         ):
@@ -128,7 +145,6 @@ class Proposal(Strict):
             self.operation,
             self.title,
             self.body,
-            self.comment_id,
         )
 
     @property
@@ -138,6 +154,12 @@ class Proposal(Strict):
     @property
     def wire_body(self) -> str:
         return f"{self.body}\n\nhttps://github.com/{REPO}/discussions/{self.discussion}\n{self.marker}"
+
+    @property
+    def review_text(self) -> str:
+        """Exact public comment source, including generated link and marker."""
+        prefix = f"Title: {self.title}\n\n" if self.operation == "create_issue" else ""
+        return prefix + self.wire_body
 
 
 class Dispatch(Strict):
@@ -187,6 +209,7 @@ class Snapshot(Strict):
     """Independent authoritative observations, never populated from a draft."""
 
     proposal: Proposal
+    observed_comment: str = Field(repr=False)
     requester: PositiveInt
     dispatchers: frozenset[PositiveInt]
     owner: PositiveInt
@@ -247,6 +270,8 @@ def evaluate(request: Dispatch, current: Snapshot, at: datetime) -> Decision:
             req.policy_digest != state.policy_digest
             or state.policy_version != VERSION
             or req.proposal != state.proposal
+            or state.observed_comment != req.proposal.review_text
+            or digest(state.observed_comment) != req.proposal.comment_digest
         ):
             return deny("revision_changed")
         if (
@@ -279,7 +304,11 @@ def evaluate(request: Dispatch, current: Snapshot, at: datetime) -> Decision:
             or review.binding != req.binding
         ):
             return deny("invalid_review")
-        if not req.proposal.edited_at <= utc(review.approved_at) <= instant < expiry:
+        approved = utc(review.approved_at)
+        if (
+            not req.proposal.edited_at <= approved <= instant < expiry
+            or expiry - approved > MAX_REVIEW
+        ):
             return deny("outside_review_window")
     except (ValueError, TypeError, AttributeError, OverflowError):
         return deny("invalid_evidence")
