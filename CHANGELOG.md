@@ -24,6 +24,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Verify isolated bot installs and recover a private cache with active agent access disabled (#120).
 - Add a private maintainer dashboard and opt-in local CLI traces (#118).
 - Coordinate scoped local MCP agents and compare their task handoffs (#116).
 - Explain maintainer action policy and test single-use approvals with an offline simulator (#114).
