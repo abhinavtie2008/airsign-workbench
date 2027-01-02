@@ -21,7 +21,7 @@ function fixture() {
     listForRepo: () => open,
     listComments: () => comments,
     getLabel: () => ({}),
-    create: item => open.push({ ...item, user: bot, number: 1 }),
+    create: item => open.push({ ...item, state: "open", user: bot, number: 1 }),
     createComment: item => comments.push({ ...item, user: bot }),
     update: () => open.pop(),
   };
@@ -64,7 +64,7 @@ test("ignore foreign runs and refuse a same-title human issue", async () => {
   await send({...red, event: "pull_request"});
   await send({...red, conclusion: "cancelled"});
   assert.equal(open.length, 0);
-  open.push({title: "CI failed on main", user: {login: "alice", type: "User"}});
+  open.push({state: "open", title: "CI failed on main", user: {login: "alice", type: "User"}});
   await send(red);
   assert.equal(errors.length, 1);
   assert.equal(comments.length, 0);
@@ -85,5 +85,28 @@ test("OSV summaries preserve the lock path, deduplicate and omit raw description
     ]});
     assert.equal(JSON.parse(scan({results:[]}).stdout).count, 0);
     assert.notEqual(scan({}).status, 0);
+    assert.notEqual(scan({results: [{}]}).status, 0);
+    assert.notEqual(scan({results: [{packages: [{vulnerabilities: {}}]}]}).status, 0);
   }
+});
+
+test("ignore malformed attempt and never close another automation's thread", async () => {
+  const {open, comments, errors, send} = fixture();
+  await send({...red, run_attempt: 0});
+  assert.equal(open.length, 0);
+  open.push({state: "open", user: bot, title: "CI failed on main", body: "unrelated"});
+  await send({...red, id: 11, conclusion: "success"});
+  assert.equal(errors.length, 1);
+  assert.equal(comments.length, 0);
+  assert.equal(open.length, 1);
+});
+
+test("a replay cannot recreate a manually closed opening incident", async () => {
+  const {open, send} = fixture();
+  await send(red);
+  open[0].state = "closed";
+  await send(red);
+  assert.equal(open.length, 1);
+  await send({...red, run_attempt: 2});
+  assert.equal(open.length, 2);
 });

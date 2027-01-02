@@ -49,7 +49,9 @@ jobs:
             const events = ["push", "schedule", "workflow_dispatch"];
             const trusted = item => events.includes(item.event) && item.head_branch === branch &&
               item.head_repository?.id === 1518064886 && item.workflow_id === run.workflow_id;
-            if (!trusted(run) || run.status !== "completed") return;
+            if (!trusted(run) || run.status !== "completed" ||
+                !Number.isSafeInteger(run.id) || run.id < 1 ||
+                !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1) return;
 
             // A late delivery or rerun of an older commit cannot supersede a newer result.
             async function current() {
@@ -63,20 +65,27 @@ jobs:
                 latest.head_sha === run.head_sha && latest.conclusion === run.conclusion;
             }
             if (!await current()) return;
-            const open = await github.paginate(github.rest.issues.listForRepo, {
-              owner, repo, state: "open", labels: label, per_page: 100,
+            const incidents = await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, state: "all", labels: label, per_page: 100,
             });
-            const matches = open.filter(issue => !issue.pull_request && issue.title === title);
-            if (matches.length > 1 || matches.some(issue => !bot(issue))) {
+            const related = incidents.filter(issue => !issue.pull_request && issue.title === title);
+            const matches = related.filter(issue => issue.state === "open");
+            const owned = issue => bot(issue) &&
+              /^<!-- workbench-watcher:[1-9][0-9]*:[1-9][0-9]* -->\n/.test(issue.body || "") &&
+              issue.body.split("\n")[1] === `**${run.name}** failed on the default branch.`;
+            if (matches.length > 1 || matches.some(issue => !owned(issue))) {
               core.setFailed("Ambiguous incident ownership. Reconcile manually.");
               return;
             }
             const [existing] = matches;
+            // Respect manually closed incidents on redelivery of the opening event.
+            if (!existing && related.some(issue => issue.state === "closed" &&
+                owned(issue) && issue.body.startsWith(marker))) return;
             const comments = existing ? await github.paginate(github.rest.issues.listComments, {
               owner, repo, issue_number: existing.number, per_page: 100,
             }) : [];
             const seen = existing && [existing, ...comments].some(item =>
-              bot(item) && (item.body || "").includes(marker));
+              bot(item) && (item.body || "").startsWith(marker + "\n"));
 
             // Only a success closes the issue. A cancelled, skipped or
             // neutral run says nothing about whether the branch is fixed -
