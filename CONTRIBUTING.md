@@ -56,11 +56,10 @@ Use Linux with Git, OpenSSH (including ssh-keygen), OpenSSL, Python 3.12 and uv 
 
 ## Review and merge
 
-Nothing reaches main without a pull request approved by a code owner other than
+Nothing reaches `main` without a pull request approved by a code owner other than
 its author. @abhinavtie2008 reviews everyone else's pull requests, and
 @navitahooda2006 reviews the maintainer's own. Do not use the admin bypass for
 routine merges. See [CODEOWNERS](.github/CODEOWNERS).
-
 
 - The `ci-ok` check must pass, and CodeQL must report no new errors or high severity alerts.
 - A new push dismisses earlier approval.
