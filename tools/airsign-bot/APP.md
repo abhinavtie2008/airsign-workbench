@@ -4,7 +4,7 @@
 
 | Decision | Implementation boundary |
 | --- | --- |
-| Dedicated identity | Use a private GitHub App named `airsign-bot` owned by the Workbench maintainer. Keep code and review in this repository. The requested slug is provisional until GitHub accepts it. |
+| Dedicated identity | Use a private GitHub App named `airsign-bot` owned by the Workbench maintainer. Keep code and review in this repository. The pilot expects App ID 6506863 and installation ID 200502001. |
 | Bounded autonomy | Start with read-only issue metadata. Future automation may use reviewed templates for informational comments and reminders and a fixed allowlist of labels. Assignment and closure need separate human approval. This setup enables no writes. |
 | Hybrid intelligence | Deterministic analysis works without a model. Local models and explicit per-task cloud opt-in are future options. A model cannot grant permissions or approve an action. |
 | One repository | Only abhinavtie2008/airsign-workbench, ID 1518064886. Reject all-repository installations, forks and changes of owner or visibility pending review. |
@@ -12,6 +12,8 @@
 Existing Actions retain their own identity. Registering the App does not change the failure watcher or start a listener. The current policy continues to govern all operations. Never allow automatic PR approval, merge, release or permission changes.
 
 ## Phase 12.1 — Owner setup
+
+The owner has already registered `airsign-bot`. For this installation skip registration and use the offline evidence check. The registration steps below are for initial setup only.
 
 Run from `tools/airsign-bot` after [installation](README.md).
 
