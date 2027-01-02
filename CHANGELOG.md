@@ -24,6 +24,7 @@ Notable changes, newest first, in the [Keep a Changelog](https://keepachangelog.
 
 ### Added
 
+- Add an optional offline maintainer diagnostic under `tools/airsign-bot` (#103).
 - Map CLI and offline trial controls to their evidence and limits (#83).
 - Build searchable documentation, report supplemental security findings and prepare release drafts (#92).
 - Run a fixed whitespace test in a read-only Linux sandbox and report the child exit status with `airsign test-fixture` (#63).
